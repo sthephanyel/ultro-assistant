@@ -22,6 +22,7 @@ ultro-assistente/
 │   ├── config.py        # leitura do .env
 │   ├── log.py           # log de diagnóstico em logs/ultro.log
 │   ├── memory.py        # memória manual (memory.md) no prompt de sistema
+│   ├── tools/           # dados externos por gatilho (hoje: clima de Recife)
 │   └── persona.md       # quem é o Ultro e como deve falar (editar não exige Python)
 ├── scripts/download-models.sh
 ├── tests/               # sem rede, sem modelo e sem som
@@ -74,6 +75,22 @@ Por quê:
 - **Nada é cortado em silêncio.** Acima de 2000 caracteres o `--check` avisa e o arquivo continua indo inteiro; o custo em tokens de cada chamada é seu.
 - **Fora do git.** Tem dados pessoais, e `memory.md` está no `.gitignore`. Os fatos vão ao provedor do OpenRouter a cada chamada (ver `OPENROUTER_DATA_COLLECTION`).
 - **No prompt de sistema, não na fala.** O prefixo fica estável entre chamadas, o que permite cache quando o prompt crescer.
+
+## Dados da internet (clima)
+
+O Ultro não navega: quem acessa a internet é o código, e o resultado entra no prompt. Hoje há uma fonte, o clima pela [Open-Meteo](https://open-meteo.com) (gratuita, sem chave). Perguntou "como está o tempo", "vai chover amanhã", "qual a temperatura"? O código consulta e anexa um bloco `[Clima em ... agora: ...]` à fala daquele turno, com agora, hoje e amanhã.
+
+**Lugar:** sem lugar na fala, usa **Recife (PE)**, o padrão (`DEFAULT_PLACE` em `ultro/tools/weather.py`). Com lugar ("e em Fortaleza?", "vai chover em São Paulo amanhã?"), o código extrai o nome depois da preposição, acha o lugar no geocoding da Open-Meteo e consulta o clima dele. Se o lugar não existir, o Ultro diz que não encontrou e pede para repetir: **não cai em Recife em silêncio**, que seria uma resposta errada com cara de certa.
+
+Por quê:
+- **Gatilho local, não o modelo decidindo.** Palavras como clima, temperatura, chuva, calor e "como/qual … tempo" disparam a consulta. É determinístico, não depende de o modelo saber chamar ferramenta (os baratos erram) e não soma uma ida extra ao modelo, o que pesa em voz. "Quanto tempo falta" **não** dispara. O custo é que cada capacidade nova precisa de gatilho e função; se passarem de umas 3 ou 4, vale migrar para tool calling.
+- **Fonte controlada.** O Ultro só acessa o que está escrito no módulo. À Open-Meteo vai só o **nome do lugar** e as coordenadas, **nunca a sua fala inteira**; o bloco com o clima depois vai ao OpenRouter junto com a fala.
+- **Extração do lugar é por regra, e erra.** Pega até 6 palavras depois de "em/no/na/de/para..." e para em palavras como hoje, amanhã, agora, "por favor". Palavras que não são lugar (casa, hoje, calor...) são ignoradas. Cidades homônimas resolvem pela mais relevante do geocoding, e o nome que o reconhecedor entende pode vir errado; o bloco traz o nome achado (com o estado) para o Ultro dizer de qual lugar está falando.
+- **O bloco vai na fala do turno**, não no prompt de sistema nem no histórico: o prefixo continua estável e um dado velho não fica "guardado" nas próximas respostas.
+- **Falha não vira invenção.** Prazo de 4 s por consulta (a de lugar falado faz duas: geocoding e previsão; soma-se ao tempo do modelo). Se a Open-Meteo falhar, o bloco manda o Ultro dizer que não conseguiu consultar. A persona descreve esses blocos e proíbe inventar sem eles.
+- **Nova fonte:** crie `ultro/tools/<nome>.py` com `xxx_context(texto) -> str` (vazio quando a fala não é com ela) e inclua em `context_for`, em `ultro/tools/__init__.py`.
+
+**Ainda não validado:** a frase falada com microfone real (o gatilho e a extração do lugar foram testados com texto e com a API real; nomes de cidade falados podem ser mal reconhecidos) e o modelo reformulando o bloco em voz, com os números por extenso.
 
 ## Travou esperando a resposta?
 

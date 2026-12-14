@@ -20,7 +20,7 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
-from typing import Iterator
+from typing import Callable, Iterator
 
 from ultro.config import ROOT
 from ultro.memory import MEMORY_FILE, memory_block
@@ -166,10 +166,19 @@ class OpenRouter:
 class Chat:
     """Conversa com janela deslizante sobre um backend com `stream(system, messages)`."""
 
-    def __init__(self, backend, system: str, max_messages: int = MAX_MESSAGES) -> None:
+    def __init__(
+        self,
+        backend,
+        system: str,
+        max_messages: int = MAX_MESSAGES,
+        context_for: Callable[[str], str] | None = None,
+    ) -> None:
         self.backend = backend
         self.system = system
         self.max_messages = max_messages
+        # Dados externos por fala (ex.: clima). Vão só nesta chamada: nunca no
+        # histórico nem no prompt de sistema, para o prefixo continuar estável.
+        self.context_for = context_for
         self.history: list[dict] = []
 
     def _window(self) -> list[dict]:
@@ -189,7 +198,11 @@ class Chat:
         self.history.append({"role": "user", "content": user_text})
         parts: list[str] = []
         try:
-            for piece in self.backend.stream(self.system, self._window()):
+            window = self._window()
+            extra = self.context_for(user_text) if self.context_for else ""
+            if extra:
+                window = window[:-1] + [{"role": "user", "content": f"{user_text}\n\n{extra}"}]
+            for piece in self.backend.stream(self.system, window):
                 parts.append(piece)
                 yield piece
         except BaseException:
