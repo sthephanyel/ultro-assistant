@@ -1,0 +1,5 @@
+# Versões validadas em Python 3.10.
+# sherpa-onnx < 2: a 2.0 removeu o espeak-ng e o Piper (voz) deixa de gerar áudio.
+sherpa-onnx==1.13.8
+sounddevice==0.5.6
+numpy>=1.24

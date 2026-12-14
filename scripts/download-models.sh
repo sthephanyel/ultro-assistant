@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# Baixa os modelos do sherpa-onnx, CONFERE o sha256 e extrai em models/.
+# Uso: ./scripts/download-models.sh [asr|voz|todos]   (padrão: todos)
+# Modelo já extraído é mantido; arquivo com checksum errado é descartado.
+#
+# Para trocar de modelo/versão: atualize nome, tag e sha256 abaixo (o sha256 vem do
+# campo "digest" do asset na página da release).
+set -euo pipefail
+
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+dest="$root/models"
+base=https://github.com/k2-fsa/sherpa-onnx/releases/download
+
+asr_name=sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-1120ms-int8-2026-06-11
+asr_tag=asr-models
+asr_sha256=adbdd5e9fef87300c37cebfcfc4f1ebe56845c860c8a760af0a1dd65ce9beed3
+
+voice_name=vits-piper-pt_BR-faber-medium-int8
+voice_tag=tts-models
+voice_sha256=dbc8b1d7d729fd417ea78a350ed35696c928770ac93513d3f507bd4e88eee3fd
+
+download() { # nome tag sha256
+    local name=$1 tag=$2 sha=$3
+    local file="$dest/$name.tar.bz2"
+
+    if [[ -d $dest/$name ]]; then
+        echo "ok (já existe): $dest/$name"
+        return
+    fi
+
+    mkdir -p -- "$dest"
+    if [[ ! -f $file ]]; then
+        echo "Baixando $name ..."
+        curl -fL --retry 3 --progress-bar -C - -o "$file" "$base/$tag/$name.tar.bz2"
+    fi
+
+    echo "Conferindo sha256 ..."
+    if ! echo "$sha  $file" | sha256sum -c --quiet -; then
+        rm -f -- "$file"
+        echo "ERRO: sha256 de $name não confere; arquivo descartado." >&2
+        exit 1
+    fi
+
+    tar -xjf "$file" -C "$dest"
+    [[ -d $dest/$name ]] || { echo "ERRO: $dest/$name não apareceu após extrair." >&2; exit 1; }
+    rm -f -- "$file"
+    echo "ok: $dest/$name"
+}
+
+case ${1:-todos} in
+    asr)   download "$asr_name" "$asr_tag" "$asr_sha256" ;;
+    voz)   download "$voice_name" "$voice_tag" "$voice_sha256" ;;
+    todos) download "$asr_name" "$asr_tag" "$asr_sha256"
+           download "$voice_name" "$voice_tag" "$voice_sha256" ;;
+    *) echo "Uso: $0 [asr|voz|todos]" >&2; exit 2 ;;
+esac

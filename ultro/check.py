@@ -1,0 +1,114 @@
+"""`python main.py --check`: confere o ambiente sem carregar modelo nem chamar a API.
+
+Cada verificação devolve (status, nome, detalhe):
+  ok     tudo certo
+  aviso  não impede de rodar, mas algo fica de fora (ex.: sem voz)
+  falta  impede de rodar o que foi pedido
+
+Nunca imprime o valor de uma chave, só se ela existe.
+"""
+
+from __future__ import annotations
+
+import os
+import stat
+from pathlib import Path
+
+from ultro.audio import asr, tts
+from ultro import config
+from ultro import llm, memory
+
+OK, WARN, MISSING = "ok", "aviso", "falta"
+
+
+def check_env_file(path: Path):
+    if not path.is_file():
+        return [(WARN, ".env", "não encontrado; copie .env.example para .env (variáveis do terminal continuam valendo)")]
+    results = [(OK, ".env", "encontrado")]
+    if path.stat().st_mode & (stat.S_IRWXG | stat.S_IRWXO):
+        results.append((WARN, ".env permissões", f"legível por outros usuários; rode: chmod 600 {path}"))
+    return results
+
+
+def check_memory(path: Path = memory.MEMORY_FILE):
+    size = len(memory.read_memory(path))
+    if size == 0:
+        return (OK, "memória", "vazia (nada vai para o prompt); escreva fatos em memory.md")
+    if size > memory.MAX_CHARS:
+        return (WARN, "memória", f"{size} caracteres (acima de {memory.MAX_CHARS}): vai inteira em toda chamada e aumenta o custo")
+    return (OK, "memória", f"{size} caracteres")
+
+
+def check_files(name: str, files, severity: str, hint: str):
+    missing = [str(f) for f in files if not Path(f).exists()]
+    if missing:
+        return (severity, name, f"faltando: {', '.join(missing)}. {hint}")
+    return (OK, name, "arquivos presentes")
+
+
+def check_sherpa(version: str, use_voice: bool):
+    if int(version.split(".")[0]) >= 2 and use_voice:
+        return (WARN, "sherpa-onnx", f"{version}: a série 2.x não gera voz (sem espeak-ng); use 1.13.x")
+    return (OK, "sherpa-onnx", version)
+
+
+def check_audio(query_devices, use_voice: bool):
+    results = []
+    for kind, severity, field in (
+        ("entrada (microfone)", MISSING, "max_input_channels"),
+        ("saída (alto-falante)", WARN if use_voice else OK, "max_output_channels"),
+    ):
+        try:
+            found = any(d[field] > 0 for d in query_devices())
+        except Exception as exc:  # PortAudio indisponível etc.
+            results.append((MISSING, f"áudio {kind}", f"erro ao listar dispositivos: {exc}"))
+            continue
+        results.append((OK, f"áudio {kind}", "dispositivo encontrado") if found
+                       else (severity, f"áudio {kind}", "nenhum dispositivo encontrado"))
+    return results
+
+
+def check_api_key(env):
+    if env.get("OPENROUTER_API_KEY"):
+        model = env.get("OPENROUTER_MODEL") or llm.DEFAULT_MODEL
+        return (OK, "LLM (openrouter)", f"chave definida; modelo: {model}")
+    return (MISSING, "LLM (openrouter)", "defina OPENROUTER_API_KEY no .env ou no terminal")
+
+
+def run(use_ai: bool = True, use_voice: bool = True, env=None, sherpa_version=None,
+        query_devices=None, print_=print) -> int:
+    """Imprime o relatório e devolve 1 se algo impede de rodar, senão 0."""
+    env = os.environ if env is None else env
+    if sherpa_version is None:
+        import sherpa_onnx
+        sherpa_version = sherpa_onnx.__version__
+    if query_devices is None:
+        import sounddevice as sd
+        query_devices = sd.query_devices
+
+    use_voice = use_ai and use_voice
+    results = [
+        *check_env_file(config.ENV_FILE),
+        check_files("modelo de reconhecimento", asr.MODEL_FILES, MISSING,
+                    "rode ./scripts/download-models.sh asr"),
+        check_sherpa(sherpa_version, use_voice),
+        *check_audio(query_devices, use_voice),
+    ]
+    if use_ai:
+        results.append(check_api_key(env))
+        results.append(check_files("persona", [llm.PERSONA_FILE], MISSING, ""))
+        results.append(check_memory())
+    if use_voice:
+        voice_files = ([tts.VOICE_DIR / "tokens.txt", tts.VOICE_DIR / "espeak-ng-data",
+                        *tts.VOICE_DIR.glob("*.onnx")] if tts.VOICE_DIR.is_dir() else [tts.VOICE_DIR])
+        results.append(check_files("modelo de voz", voice_files, WARN,
+                                   "rode ./scripts/download-models.sh voz (sem ele, só texto)"))
+
+    marks = {OK: "[ ok  ]", WARN: "[aviso]", MISSING: "[FALTA]"}
+    for status, name, detail in results:
+        print_(f"{marks[status]} {name}: {detail}")
+
+    blockers = sum(1 for s, _, _ in results if s == MISSING)
+    warnings = sum(1 for s, _, _ in results if s == WARN)
+    print_(f"\n{blockers} problema(s) bloqueante(s), {warnings} aviso(s).")
+    return 1 if blockers else 0

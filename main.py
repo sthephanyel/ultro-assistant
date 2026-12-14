@@ -1,0 +1,150 @@
+"""Ultro: assistente de voz local.
+
+    microfone -> transcrição (Sherpa-ONNX) -> LLM (OpenRouter) -> voz (Piper)
+
+Uso (da raiz do projeto, com o ambiente virtual ativo):
+    python main.py              # conversa por voz
+    python main.py --sem-voz    # responde só em texto
+    python main.py --sem-ia     # só transcreve (testa microfone e reconhecimento)
+    python main.py --check      # confere o ambiente e sai
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+import threading
+
+from ultro import config
+
+config.load_env()  # .env -> ambiente, antes de qualquer módulo ler variáveis
+
+import numpy as np  # noqa: E402
+import sounddevice as sd  # noqa: E402
+
+from ultro import check  # noqa: E402
+from ultro.audio import asr  # noqa: E402
+from ultro.audio.tts import Voice, create_voice  # noqa: E402
+from ultro.llm import Chat, LLMError, OpenRouter, load_system  # noqa: E402
+
+CHANNELS = 1
+BLOCK_SIZE = asr.SAMPLE_RATE // 10  # blocos de 100 ms
+GREETING = "Às ordens, senhor. Pode falar."  # também testa a voz logo ao iniciar
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Assistente de voz local.")
+    parser.add_argument("--sem-ia", action="store_true", help="só transcreve: sem LLM e sem voz")
+    parser.add_argument("--sem-voz", action="store_true", help="responde só em texto")
+    parser.add_argument("--check", action="store_true", help="confere o ambiente e sai")
+    return parser.parse_args()
+
+
+def load_voice() -> Voice | None:
+    """Carrega a voz; sem o modelo, segue só com texto (com aviso)."""
+    try:
+        return create_voice()
+    except FileNotFoundError as exc:
+        print(f"[aviso] Voz indisponível, seguindo só com texto.\n{exc}\n", file=sys.stderr)
+        return None
+
+
+def speak_reply(chat: Chat | None, voice: Voice | None, text: str) -> None:
+    """Imprime a resposta em streaming e a fala. Se `chat` é None, só fala `text`."""
+    pieces = chat.reply(text) if chat else iter([text])
+
+    def echo():
+        for piece in pieces:
+            print(piece, end="", flush=True)
+            yield piece
+
+    print("Ultro: ", end="", flush=True)
+    try:
+        if voice:
+            voice.say(echo())  # bloqueia até terminar de falar
+        else:
+            for _ in echo():
+                pass
+    except LLMError as exc:
+        print(f"\n[erro] Falha ao consultar a LLM: {exc}", file=sys.stderr)
+    print("\n")
+
+
+def run(use_ai: bool, use_voice: bool) -> None:
+    print("Carregando modelo de reconhecimento...")
+    recognizer = asr.create_recognizer()
+    stream = asr.create_stream(recognizer)
+
+    chat = Chat(OpenRouter(), load_system()) if use_ai else None
+    voice = load_voice() if use_ai and use_voice else None
+
+    # Ligado enquanto o Ultro responde/fala. Nesse tempo o microfone continua
+    # sendo lido, mas o áudio é descartado (evita transcrever a própria voz).
+    busy = threading.Event()
+
+    def respond(chat_: Chat | None, text: str) -> None:
+        try:
+            speak_reply(chat_, voice, text)
+        except Exception as exc:  # falha aqui não pode travar o microfone
+            print(f"\n[erro] {type(exc).__name__}: {exc}", file=sys.stderr)
+        finally:
+            busy.clear()
+
+    def start_reply(chat_: Chat | None, text: str) -> None:
+        busy.set()
+        threading.Thread(target=respond, args=(chat_, text), daemon=True).start()
+
+    print("\nModelo carregado.")
+    if not use_ai:
+        print("Modo --sem-ia: somente transcrição.")
+    print("Fale ao microfone. Ctrl+C encerra.\n")
+    if voice:
+        start_reply(None, GREETING)
+
+    last_partial = ""
+    was_busy = False
+
+    try:
+        with sd.InputStream(
+            samplerate=asr.SAMPLE_RATE, channels=CHANNELS, dtype="float32", blocksize=BLOCK_SIZE
+        ) as microphone:
+            while True:
+                audio, _ = microphone.read(BLOCK_SIZE)
+
+                if busy.is_set():
+                    was_busy = True
+                    continue
+                if was_busy:  # resposta terminou: recomeça o reconhecimento do zero
+                    recognizer.reset(stream)
+                    last_partial, was_busy = "", False
+
+                stream.accept_waveform(asr.SAMPLE_RATE, np.asarray(audio, dtype=np.float32).reshape(-1))
+                while recognizer.is_ready(stream):
+                    recognizer.decode_stream(stream)
+
+                text = recognizer.get_result(stream)  # str, sem espaços nas pontas
+                if text and text != last_partial:
+                    print(f"\rParcial: {text:<100}", end="", flush=True)
+                    last_partial = text
+
+                if recognizer.is_endpoint(stream):  # silêncio: a frase terminou
+                    if last_partial:
+                        print()
+                    if text:
+                        print(f"Final: {text}\n")
+                    recognizer.reset(stream)
+                    last_partial = ""
+                    if text and chat:
+                        start_reply(chat, text)
+    except KeyboardInterrupt:
+        print("\n\nEncerrando...")
+    except sd.PortAudioError as exc:
+        print(f"\nErro ao acessar o microfone: {exc}", file=sys.stderr)
+        raise
+
+
+if __name__ == "__main__":
+    args = parse_args()
+    if args.check:
+        sys.exit(check.run(use_ai=not args.sem_ia, use_voice=not args.sem_voz))
+    run(use_ai=not args.sem_ia, use_voice=not args.sem_voz)

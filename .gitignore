@@ -1,0 +1,17 @@
+# Ambiente virtual e cache
+.venv/
+__pycache__/
+*.pyc
+
+# Modelos (grandes; baixados por scripts/download-models.sh)
+models/
+*.tar.bz2
+*.onnx
+
+# Segredos locais: NUNCA versionar. O modelo versionado é o .env.example
+.env
+.env.*
+!.env.example
+
+# Memória pessoal: dados pessoais, fora do git (o modelo versionado é memory.example.md)
+memory.md
