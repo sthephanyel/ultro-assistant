@@ -13,6 +13,7 @@ deixa de gerar áudio.
 
 from __future__ import annotations
 
+import logging
 import queue
 import re
 import sys
@@ -23,6 +24,7 @@ import numpy as np
 
 from ultro.config import ROOT
 
+log = logging.getLogger("ultro.tts")
 VOICE_DIR = ROOT / "models" / "vits-piper-pt_BR-faber-medium-int8"
 
 # Frases muito curtas ("Sim.") viram fala truncada: são juntadas à seguinte.
@@ -98,6 +100,7 @@ class Voice:
         def warn(exc: Exception) -> None:
             # Falha de voz não pode derrubar a resposta em texto: avisa uma vez só.
             nonlocal warned
+            log.warning("falha na voz: %r", exc)
             if not warned:
                 warned = True
                 print(f"\n[aviso] Falha na voz: {exc}", file=sys.stderr)

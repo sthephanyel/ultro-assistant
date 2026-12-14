@@ -14,7 +14,9 @@ Variáveis de ambiente:
 from __future__ import annotations
 
 import json
+import logging
 import os
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -25,7 +27,11 @@ from ultro.memory import MEMORY_FILE, memory_block
 
 URL = "https://openrouter.ai/api/v1/chat/completions"
 DEFAULT_MODEL = "anthropic/claude-haiku-5.5"
-TIMEOUT = 60.0  # segundos sem receber dados
+# Prazo para o PRIMEIRO texto da resposta, medido com relógio monotônico. Os
+# keep-alives do OpenRouter (": OPENROUTER PROCESSING") não o zeram: modelo em
+# fila ou que "pensa" demais estoura o prazo em vez de travar o microfone.
+# Também é o tempo máximo de silêncio do socket.
+FIRST_TOKEN_TIMEOUT = 20.0
 
 # Resposta falada é curta; o limite protege contra respostas longas.
 MAX_TOKENS = 1024
@@ -33,6 +39,8 @@ MAX_TOKENS = 1024
 # Janela deslizante: 20 mensagens = ~10 trocas. Limita custo e a chance de o
 # modelo se apoiar em conversa antiga.
 MAX_MESSAGES = 20
+
+log = logging.getLogger("ultro.llm")
 
 PERSONA_FILE = Path(__file__).resolve().parent / "persona.md"
 
@@ -53,13 +61,14 @@ def load_system(memory_file: Path = MEMORY_FILE) -> str:
 
 
 class OpenRouter:
-    def __init__(self, urlopen=urllib.request.urlopen) -> None:
+    def __init__(self, urlopen=urllib.request.urlopen, clock=time.monotonic) -> None:
         # Lê o ambiente aqui (e não na importação) para o .env já estar carregado.
         self.model = os.environ.get("OPENROUTER_MODEL") or DEFAULT_MODEL
         self.data_collection = os.environ.get("OPENROUTER_DATA_COLLECTION") or "deny"
         if self.data_collection not in ("allow", "deny"):
             raise ValueError("OPENROUTER_DATA_COLLECTION inválido: use 'allow' ou 'deny'.")
         self._urlopen = urlopen
+        self._clock = clock
 
     def stream(self, system: str, messages: list[dict]) -> Iterator[str]:
         """Devolve o texto da resposta, aos pedaços."""
@@ -85,13 +94,38 @@ class OpenRouter:
             },
             method="POST",
         )
+        log.info("pedido enviado: modelo=%s mensagens=%d chars=%d", self.model, len(messages), len(json.dumps(body)))
+        started = self._clock()
+        first_at = None  # instante do primeiro texto
+        keepalives = chars = 0
         try:
-            with self._urlopen(request, timeout=TIMEOUT) as response:
+            with self._urlopen(request, timeout=FIRST_TOKEN_TIMEOUT) as response:
                 for raw in response:
-                    yield from self._parse(raw)
+                    if raw.startswith(b":"):
+                        keepalives += 1
+                    for piece in self._parse(raw):
+                        if first_at is None:
+                            first_at = self._clock()
+                            log.info("primeiro texto após %.1f s (keep-alives: %d)", first_at - started, keepalives)
+                        chars += len(piece)
+                        yield piece
+                    if first_at is None and self._clock() - started > FIRST_TOKEN_TIMEOUT:
+                        raise LLMError(
+                            f"o modelo não respondeu em {FIRST_TOKEN_TIMEOUT:.0f} s "
+                            f"(keep-alives recebidos: {keepalives}); tente outro OPENROUTER_MODEL"
+                        )
+            log.info("resposta completa: %d chars em %.1f s", chars, self._clock() - started)
+        except LLMError as exc:
+            log.warning("falha após %.1f s: %s", self._clock() - started, exc)
+            raise
         except urllib.error.HTTPError as exc:
-            raise LLMError(self._http_message(exc)) from exc
+            message = self._http_message(exc)
+            log.warning("falha após %.1f s: %s", self._clock() - started, message)
+            raise LLMError(message) from exc
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            log.warning("falha de rede após %.1f s: %r", self._clock() - started, exc)
+            if first_at is None and "timed out" in str(exc):
+                raise LLMError(f"o modelo não respondeu em {FIRST_TOKEN_TIMEOUT:.0f} s (sem dados no socket)") from exc
             raise LLMError(f"falha de rede ao falar com o OpenRouter: {exc}") from exc
 
     @staticmethod

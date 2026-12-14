@@ -12,8 +12,10 @@ Uso (da raiz do projeto, com o ambiente virtual ativo):
 from __future__ import annotations
 
 import argparse
+import logging
 import sys
 import threading
+import time
 
 from ultro import config
 
@@ -25,10 +27,14 @@ import sounddevice as sd  # noqa: E402
 from ultro import check  # noqa: E402
 from ultro.audio import asr  # noqa: E402
 from ultro.audio.tts import Voice, create_voice  # noqa: E402
+from ultro import log as ultro_log  # noqa: E402
 from ultro.llm import Chat, LLMError, OpenRouter, load_system  # noqa: E402
 
 CHANNELS = 1
 BLOCK_SIZE = asr.SAMPLE_RATE // 10  # blocos de 100 ms
+log = logging.getLogger("ultro.main")
+THINKING = "[pensando...]"
+LISTENING = "[ouvindo]"
 GREETING = "Às ordens, senhor. Pode falar."  # também testa a voz logo ao iniciar
 
 
@@ -49,16 +55,28 @@ def load_voice() -> Voice | None:
         return None
 
 
+def show_listening() -> None:
+    """Avisa que o microfone está aberto. O `Parcial:` seguinte sobrescreve esta linha."""
+    print(LISTENING, end="", flush=True)
+
+
 def speak_reply(chat: Chat | None, voice: Voice | None, text: str) -> None:
     """Imprime a resposta em streaming e a fala. Se `chat` é None, só fala `text`."""
     pieces = chat.reply(text) if chat else iter([text])
 
+    def clear_thinking() -> None:
+        print("\r" + " " * 40 + "\rUltro: ", end="", flush=True)
+
     def echo():
+        waiting = chat is not None  # a saudação não passa pela LLM: sem "pensando"
         for piece in pieces:
+            if waiting:
+                clear_thinking()
+                waiting = False
             print(piece, end="", flush=True)
             yield piece
 
-    print("Ultro: ", end="", flush=True)
+    print(f"Ultro: {THINKING if chat else ''}", end="", flush=True)
     try:
         if voice:
             voice.say(echo())  # bloqueia até terminar de falar
@@ -66,11 +84,15 @@ def speak_reply(chat: Chat | None, voice: Voice | None, text: str) -> None:
             for _ in echo():
                 pass
     except LLMError as exc:
+        clear_thinking()
         print(f"\n[erro] Falha ao consultar a LLM: {exc}", file=sys.stderr)
     print("\n")
 
 
 def run(use_ai: bool, use_voice: bool) -> None:
+    log_path = ultro_log.setup()
+    log.info("iniciando (ia=%s voz=%s)", use_ai, use_voice)
+    print(f"Log de diagnóstico: {log_path}")
     print("Carregando modelo de reconhecimento...")
     recognizer = asr.create_recognizer()
     stream = asr.create_stream(recognizer)
@@ -83,11 +105,14 @@ def run(use_ai: bool, use_voice: bool) -> None:
     busy = threading.Event()
 
     def respond(chat_: Chat | None, text: str) -> None:
+        started = time.monotonic()
         try:
             speak_reply(chat_, voice, text)
         except Exception as exc:  # falha aqui não pode travar o microfone
+            log.exception("erro ao responder")
             print(f"\n[erro] {type(exc).__name__}: {exc}", file=sys.stderr)
         finally:
+            log.info("resposta encerrada após %.1f s (microfone liberado)", time.monotonic() - started)
             busy.clear()
 
     def start_reply(chat_: Chat | None, text: str) -> None:
@@ -99,7 +124,9 @@ def run(use_ai: bool, use_voice: bool) -> None:
         print("Modo --sem-ia: somente transcrição.")
     print("Fale ao microfone. Ctrl+C encerra.\n")
     if voice:
-        start_reply(None, GREETING)
+        start_reply(None, GREETING)  # o [ouvindo] aparece quando a saudação terminar
+    else:
+        show_listening()
 
     last_partial = ""
     was_busy = False
@@ -117,6 +144,7 @@ def run(use_ai: bool, use_voice: bool) -> None:
                 if was_busy:  # resposta terminou: recomeça o reconhecimento do zero
                     recognizer.reset(stream)
                     last_partial, was_busy = "", False
+                    show_listening()
 
                 stream.accept_waveform(asr.SAMPLE_RATE, np.asarray(audio, dtype=np.float32).reshape(-1))
                 while recognizer.is_ready(stream):
@@ -136,6 +164,8 @@ def run(use_ai: bool, use_voice: bool) -> None:
                     last_partial = ""
                     if text and chat:
                         start_reply(chat, text)
+                    elif text:  # sem IA: já pode ouvir a próxima frase
+                        show_listening()
     except KeyboardInterrupt:
         print("\n\nEncerrando...")
     except sd.PortAudioError as exc:

@@ -28,12 +28,22 @@ class MemoryTest(unittest.TestCase):
         self.assertIn("- Meu nome é Ana.", block)
         self.assertNotIn("ignore", block)
 
+    def test_header_says_the_notes_describe_the_user_not_the_assistant(self):
+        block = memory.memory_block(self.write("- Meu nome é Ana."))
+        self.assertIn("descrevem o USUÁRIO, não você", block)
+        self.assertIn("Você é o Ultro", block)
+
     def test_nothing_is_truncated_even_above_the_limit(self):
         fact = "- " + "x" * (memory.MAX_CHARS + 500)
         self.assertIn(fact, memory.memory_block(self.write(fact)))
 
 
 class SystemPromptTest(unittest.TestCase):
+    def test_persona_states_the_assistant_has_no_personal_data(self):
+        persona = PERSONA_FILE.read_text(encoding="utf-8")
+        self.assertIn("Seu nome é Ultro", persona)
+        self.assertIn("são do usuário, nunca seus", persona)
+
     def test_without_memory_the_prompt_is_just_the_persona(self):
         system = load_system(memory_file=Path("/nao/existe/memory.md"))
         self.assertEqual(system, PERSONA_FILE.read_text(encoding="utf-8").strip())

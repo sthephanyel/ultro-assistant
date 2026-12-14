@@ -20,6 +20,7 @@ ultro-assistente/
 │   ├── llm.py           # OpenRouter (HTTP + streaming) e Chat (janela deslizante)
 │   ├── check.py         # python main.py --check
 │   ├── config.py        # leitura do .env
+│   ├── log.py           # log de diagnóstico em logs/ultro.log
 │   ├── memory.py        # memória manual (memory.md) no prompt de sistema
 │   └── persona.md       # quem é o Ultro e como deve falar (editar não exige Python)
 ├── scripts/download-models.sh
@@ -28,7 +29,8 @@ ultro-assistente/
 ├── .env.example         # modelo de configuração (versionado)
 ├── .env                 # suas chaves (fora do git)
 ├── memory.example.md    # modelo da memória (versionado)
-└── memory.md            # seus fatos pessoais (fora do git)
+├── memory.md            # seus fatos pessoais (fora do git)
+└── logs/                # ultro.log (fora do git)
 ```
 
 ## Como rodar
@@ -65,11 +67,30 @@ Configuração no `.env` (variável já exportada no terminal vence o arquivo; v
 
 Escreva fatos curtos em `memory.md` (modelo em `memory.example.md`; reinicie o Ultro depois de editar). O arquivo inteiro vai no prompt de sistema, depois da persona. Enquanto não houver fatos, nada é enviado.
 
+Escreva os fatos na **terceira pessoa** ("O usuário se chama Ana"). Em primeira pessoa ("Meu nome é Ana") o modelo confundiu o usuário com ele mesmo e respondeu "Sou o Ultro… meu nome é Ana". O cabeçalho do bloco e a persona também deixam explícito que as notas descrevem o usuário e que o Ultro não tem sobrenome, cidade nem vida pessoal.
+
 Por quê:
 - **Só você escreve.** O modelo nunca grava: um erro do reconhecimento de voz viraria "fato" guardado. O projeto Ultron (referência) deixa o LLM gravar sem confirmação e apaga as entradas mais antigas em silêncio; aqui é o contrário.
 - **Nada é cortado em silêncio.** Acima de 2000 caracteres o `--check` avisa e o arquivo continua indo inteiro; o custo em tokens de cada chamada é seu.
 - **Fora do git.** Tem dados pessoais, e `memory.md` está no `.gitignore`. Os fatos vão ao provedor do OpenRouter a cada chamada (ver `OPENROUTER_DATA_COLLECTION`).
 - **No prompt de sistema, não na fala.** O prefixo fica estável entre chamadas, o que permite cache quando o prompt crescer.
+
+## Travou esperando a resposta?
+
+Enquanto o Ultro responde, o microfone descarta o áudio (meio duplex), então uma resposta que não chega parece travamento total. Indicadores no terminal: **`[ouvindo]`** = microfone aberto (some quando você começa a falar, e volta depois de cada resposta); **`[pensando...]`** = esperando a LLM; sem nenhum dos dois, o Ultro está falando e o microfone descarta o áudio. Duas proteções:
+
+- **`[pensando...]`** aparece no terminal até o primeiro texto da resposta.
+- **Prazo de 20 s para o primeiro texto** (`FIRST_TOKEN_TIMEOUT` em `ultro/llm.py`). Estourou, aborta, mostra o erro e libera o microfone.
+
+Por que o prazo ignora os keep-alives: o OpenRouter manda `: OPENROUTER PROCESSING` enquanto o provedor demora, e o timeout de socket antigo (60 s por leitura) era zerado a cada um, então um modelo em fila ou que "pensa" muito nunca estourava. Hoje o relógio é monotônico e não zera. Isso limita a espera, **não elimina a causa**: se estourar com frequência, a lentidão é do modelo, e o remédio é trocar `OPENROUTER_MODEL`. Passado o primeiro texto, uma resposta lenta não é cortada, só 20 s de silêncio total.
+
+**Log:** `logs/ultro.log` (1 MB, 3 arquivos de rotação, fora do git; o caminho aparece ao iniciar). Para cada resposta registra o pedido (modelo, nº de mensagens, tamanho), o tempo até o primeiro texto, quantos keep-alives chegaram, o total, as falhas (HTTP, rede, prazo, voz) e quanto durou até o microfone ser liberado. **Nunca grava fala, resposta nem chave.** Para investigar uma trava:
+
+```bash
+grep -E "pedido enviado|primeiro texto|resposta completa|falha|encerrada" logs/ultro.log | tail -20
+```
+
+Muitos keep-alives antes do primeiro texto, ou `falha após 20.x s`, apontam o modelo. `resposta encerrada` bem depois de `resposta completa` aponta a voz (veja `falha na voz`).
 
 ## Processo de check (o caminho seguido no projeto de origem)
 

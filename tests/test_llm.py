@@ -97,6 +97,67 @@ class OpenRouterTest(unittest.TestCase):
             list(OpenRouter(urlopen=urlopen).stream("s", []))
 
 
+class FakeClock:
+    """Relógio manual: cada linha lida do stream avança `step` segundos."""
+
+    def __init__(self, step: float):
+        self.now, self.step = 0.0, step
+
+    def __call__(self):
+        return self.now
+
+    def lines(self, lines):
+        for line in lines:
+            self.now += self.step
+            yield line
+
+
+class DeadlineTest(unittest.TestCase):
+    def setUp(self):
+        patcher = mock.patch.dict(os.environ, {"OPENROUTER_API_KEY": "chave-falsa"}, clear=False)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def client(self, lines, step):
+        clock = FakeClock(step)
+        return OpenRouter(urlopen=lambda r, timeout: FakeResponse(clock.lines(lines)), clock=clock)
+
+    def test_keepalives_do_not_reset_the_first_token_deadline(self):
+        keepalives = [b": OPENROUTER PROCESSING\n"] * 10  # 10 x 3 s = 30 s sem texto
+        client = self.client(keepalives + sse("tarde demais"), step=3.0)
+        with self.assertLogs("ultro.llm", "WARNING") as logs:
+            with self.assertRaisesRegex(LLMError, r"não respondeu em 20 s \(keep-alives recebidos: 7\)"):
+                list(client.stream("s", []))
+        self.assertIn("falha após", logs.output[0])
+
+    def test_first_text_inside_the_deadline_is_fine_and_logged(self):
+        client = self.client([b": OPENROUTER PROCESSING\n", *sse("Olá")], step=3.0)
+        with self.assertLogs("ultro.llm", "INFO") as logs:
+            self.assertEqual("".join(client.stream("s", [])), "Olá")
+        joined = "\n".join(logs.output)
+        self.assertIn("primeiro texto após", joined)
+        self.assertIn("resposta completa", joined)
+
+    def test_slow_stream_after_first_text_is_not_cut(self):
+        client = self.client(sse("a", "b", "c", "d", "e", "f", "g", "h"), step=5.0)  # 45 s no total
+        self.assertEqual("".join(client.stream("s", [])), "abcdefgh")
+
+    def test_socket_timeout_before_any_text_gets_a_clear_message(self):
+        def urlopen(request, timeout):
+            raise urllib.error.URLError(TimeoutError("timed out"))
+
+        with self.assertRaisesRegex(LLMError, "não respondeu em 20 s"):
+            list(OpenRouter(urlopen=urlopen).stream("s", []))
+
+    def test_log_never_contains_speech_or_key(self):
+        client = self.client(sse("resposta secreta"), step=0.1)
+        with self.assertLogs("ultro.llm", "INFO") as logs:
+            list(client.stream("persona", [{"role": "user", "content": "fala privada"}]))
+        joined = "\n".join(logs.output)
+        for secret in ("fala privada", "resposta secreta", "chave-falsa", "persona"):
+            self.assertNotIn(secret, joined)
+
+
 class ChatTest(unittest.TestCase):
     def test_successful_turn_is_saved(self):
         chat = Chat(FakeBackend(["Boa ", "noite."]), "sys")

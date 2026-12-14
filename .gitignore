@@ -15,3 +15,6 @@ models/
 
 # Memória pessoal: dados pessoais, fora do git (o modelo versionado é memory.example.md)
 memory.md
+
+# Log de diagnóstico
+logs/
