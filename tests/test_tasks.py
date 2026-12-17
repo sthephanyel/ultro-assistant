@@ -75,6 +75,61 @@ class TasksTest(unittest.TestCase):
         self.path.write_text("- [ ] primeira\n", encoding="utf-8")
         self.assertEqual(self.tasks.handle("conclua a tarefa cinco"), "Não há a tarefa número cinco.")
 
+    # -- frases reais que antes iam à LLM e viravam um "feito" inventado ----------------------------
+    def test_close_this_task_with_a_single_open_task(self):
+        self.add("comprar pão")
+        for phrase in ("Pode fechar essa tarefa, eu acabei de comprar",
+                       "Eu acabei de dizer para fechar essa tarefa para concluir ela"):
+            with self.subTest(phrase=phrase):
+                question = self.tasks.handle(phrase)
+                self.assertIn("comprar pão", question)
+                self.assertIn("Confirma?", question)
+                self.assertEqual(open_tasks(self.path), ["comprar pão"])  # nada muda antes do sim
+                self.gate.answer("não, cancela")
+        self.tasks.handle("Pode fechar essa tarefa")
+        self.assertEqual(self.gate.answer("sim, pode ir"), "Tarefa concluída.")
+        self.assertEqual(open_tasks(self.path), [])
+        self.assertEqual(self.path.read_text(encoding="utf-8"), "- [x] comprar pão\n")
+
+    def test_close_by_the_task_text_among_several(self):
+        self.add("comprar pão")
+        self.add("ligar para o cliente")
+        question = self.tasks.handle("Concluir a tarefa ligar para o cliente")
+        self.assertIn("número dois", question)
+        self.gate.answer("sim, pode ir")
+        self.assertEqual(open_tasks(self.path), ["comprar pão"])
+
+    def test_close_without_saying_which_asks_instead_of_guessing(self):
+        self.add("comprar pão")
+        self.add("ligar para o cliente")
+        reply = self.tasks.handle("Pode fechar essa tarefa")
+        self.assertIn("Qual delas", reply)
+        self.assertFalse(self.gate.waiting)
+        self.assertEqual(len(open_tasks(self.path)), 2)
+
+    def test_close_with_no_open_tasks(self):
+        self.assertEqual(self.tasks.handle("Fecha essa tarefa"), "Não há tarefas abertas.")
+
+    def test_unsupported_or_unclear_task_commands_never_reach_the_llm(self):
+        self.add("comprar pão")
+        for phrase in ("Apague a tarefa um", "Edite a tarefa comprar pão"):
+            with self.subTest(phrase=phrase):
+                self.assertIn("tasks.md", self.tasks.handle(phrase))
+        self.assertIn("anote a tarefa", self.tasks.handle("Adiciona comprar leite na lista de tarefas"))
+        self.assertEqual(open_tasks(self.path), ["comprar pão"])
+
+    def test_questions_about_tasks_are_still_reads(self):
+        self.add("comprar pão")
+        for phrase in ("Quais tarefas eu concluí?", "Quais são as minhas tarefas agora atualmente",
+                       "Você pode me dizer qual é a minha lista de tarefas atualmente"):
+            with self.subTest(phrase=phrase):
+                self.assertIsNone(self.tasks.handle(phrase))
+                self.assertIn("comprar pão", tasks_context(phrase, self.path))
+
+    def test_read_block_is_not_given_to_write_requests(self):
+        self.add("comprar pão")
+        self.assertEqual(tasks_context("Pode fechar essa tarefa", self.path), "")
+
     def test_read_context_lists_open_tasks_only(self):
         self.path.write_text("- [x] feita\n- [ ] aberta um\n- [ ] aberta dois\n", encoding="utf-8")
         block = tasks_context("quais são as minhas tarefas?", self.path)

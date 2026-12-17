@@ -32,7 +32,14 @@ MAX_OPEN = 100
 
 _LINE = re.compile(r"^- \[( |x)\] (.*)$")
 _ADD = re.compile(r"\b(?:anote|anota|adicione|adiciona|crie|cria|registre|registra|coloque|nova)\s+(?:(?:uma|a)\s+)?(?:nova\s+)?tarefa\b[\s:,]*(?:de|para|pra|que)?\s*(.+)", re.S | re.I)
-_DONE = re.compile(r"\b(?:conclua|conclui|finalize|finaliza|marque|marca|terminei|completei)\b.{0,15}\btarefa\s+(?:numero\s+)?(\d+)\b")
+# Concluir: um verbo de conclusão ANTES de "tarefa" ("fechar essa tarefa", "concluir a tarefa 2").
+_DONE = re.compile(r"\b(?:conclu\w*|fech\w*|finaliz\w*|termin\w*|complet\w*|marc\w*|de baixa)\b.{0,40}\btarefa\b")
+_NUMBER = re.compile(r"\btarefa\s+(?:numero\s+)?(\d+)\b")
+# Verbos que o Ultro NÃO executa por voz: devem receber uma resposta clara, nunca ir à LLM (que inventaria "feito").
+_UNSUPPORTED = re.compile(r"\b(?:apag\w*|delet\w*|remov\w*|exclu\w*|edit\w*|alter\w*|mud\w*|renome\w*)\b.{0,40}\btarefa\b")
+_ADD_VERB = re.compile(r"\b(?:anot\w*|adicion\w*|cri\w*|registr\w*|coloc\w*|inclu\w*)\b.{0,40}\b(?:tarefa|lista)\b")
+_QUESTION = re.compile(r"\b(?:quais|qual|quantas?|quantos?|quando)\b")  # perguntas são leitura, não comando
+_STOP = {"para", "pra", "com", "uma", "que", "dos", "das", "nas", "nos", "por", "mais"}
 _READ = re.compile(r"\btarefas?\b|o que falta fazer|pendencias|a fazer\b|to-?do\b")
 
 
@@ -57,7 +64,7 @@ def open_tasks(path: Path = TASKS_FILE) -> list[str]:
 def tasks_context(text: str, path: Path = TASKS_FILE) -> str:
     """Bloco com as tarefas abertas, só para perguntas de leitura (não para comandos de escrita)."""
     words = plain(text)
-    if not _READ.search(words) or _ADD.search(words) or _DONE.search(words_to_digits(words)):
+    if not _READ.search(words) or _is_write_intent(words):
         return ""
     open_ = open_tasks(path)
     if not open_:
@@ -67,6 +74,13 @@ def tasks_context(text: str, path: Path = TASKS_FILE) -> str:
     return f"[Tarefas abertas ({spell(len(open_))}): {shown}{more}. {DATA_NOTE}]"
 
 
+def _is_write_intent(words: str) -> bool:
+    """A fala (sem acento, minúscula) é um pedido de ESCRITA sobre tarefas, ainda que mal formulado."""
+    if _QUESTION.search(words):
+        return False
+    return bool(_ADD.search(words) or _DONE.search(words) or _UNSUPPORTED.search(words) or _ADD_VERB.search(words))
+
+
 class Tasks:
     def __init__(self, gate: Gate, path: Path = TASKS_FILE, today=None) -> None:
         self.gate, self.path = gate, path
@@ -74,11 +88,19 @@ class Tasks:
 
     def handle(self, text: str) -> str | None:
         """Comando de escrita: devolve a PERGUNTA de confirmação a falar, ou None se não é com este módulo."""
-        words = plain(text)
-        if m := _DONE.search(words_to_digits(words)):
-            return self._propose_done(int(m[1]))
+        words = words_to_digits(plain(text))
+        if _QUESTION.search(words):
+            return None  # "quais tarefas eu concluí?" é leitura: vai à LLM com o bloco de dados
+        if _DONE.search(words):
+            return self._propose_done(words)
         if m := _ADD.search(text):
             return self._propose_add(m[1])
+        # Pedido de escrita que não casou com nenhum comando: responder AQUI. Se fosse à LLM, ela poderia
+        # inventar "feito" sem que nada tenha sido gravado.
+        if _UNSUPPORTED.search(words):
+            return "Eu não apago nem edito tarefas por voz. Para isso, edite o arquivo tasks.md."
+        if _ADD_VERB.search(words):
+            return "Não entendi. Para anotar, diga: anote a tarefa, e o que fazer."
         return None
 
     # -- anotar -----------------------------------------------------------------
@@ -103,10 +125,27 @@ class Tasks:
         return self.gate.propose(f"anotar a tarefa: {task}", action)
 
     # -- concluir -----------------------------------------------------------------
-    def _propose_done(self, number: int) -> str:
+    def _target(self, words: str, open_: list[str]) -> int | str:
+        """Qual tarefa aberta o usuário quis: o número (1 a N) ou, se não deu para saber, a frase a falar."""
+        if m := _NUMBER.search(words):
+            number = int(m[1])
+            return number if 1 <= number <= len(open_) else f"Não há a tarefa número {spell(number)}."
+        spoken = set(words.split())
+        named = [i for i, t in enumerate(open_, 1)  # a fala cita o texto da tarefa ("a tarefa comprar pão")
+                 if (keys := {w for w in plain(t).split() if len(w) > 2 and w not in _STOP}) and keys <= spoken]
+        if len(named) == 1:
+            return named[0]
+        if len(open_) == 1:  # "fechar essa tarefa" com uma só aberta
+            return 1
+        return "Qual delas? Diga o número, por exemplo: concluir a tarefa número um."
+
+    def _propose_done(self, words: str) -> str:
         open_ = open_tasks(self.path)
-        if not 1 <= number <= len(open_):
-            return (f"Não há a tarefa número {spell(number)}." if open_ else "Não há tarefas abertas.")
+        if not open_:
+            return "Não há tarefas abertas."
+        number = self._target(words, open_)
+        if isinstance(number, str):
+            return number
         task = open_[number - 1]
 
         def action() -> str:
