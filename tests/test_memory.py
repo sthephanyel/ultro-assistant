@@ -44,9 +44,12 @@ class SystemPromptTest(unittest.TestCase):
         self.assertIn("Seu nome é Ultro", persona)
         self.assertIn("são do usuário, nunca seus", persona)
 
-    def test_without_memory_the_prompt_is_just_the_persona(self):
+    def test_without_memory_the_prompt_is_persona_and_abilities(self):
         system = load_system(memory_file=Path("/nao/existe/memory.md"))
-        self.assertEqual(system, PERSONA_FILE.read_text(encoding="utf-8").strip())
+        persona = PERSONA_FILE.read_text(encoding="utf-8").strip()
+        self.assertTrue(system.startswith(persona))
+        self.assertIn("O que você sabe fazer", system)
+        self.assertNotIn("# Memória", system)
 
     def test_memory_comes_after_the_persona(self):
         with tempfile.TemporaryDirectory() as tmp:

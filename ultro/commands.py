@@ -1,0 +1,46 @@
+"""Comandos por voz que o código trata ANTES da LLM (a fala não vai ao modelo).
+
+Ordem: (1) resposta a uma confirmação pendente, (2) ajuda ("o que você sabe fazer?"), (3) timers, (4) tarefas. Devolve o texto
+a falar, ou None se a fala não é um comando (aí segue para a LLM).
+
+Só o código decide executar algo, e só a partir da fala do usuário: um texto vindo da
+internet ou de um arquivo nunca dispara um comando.
+"""
+
+from __future__ import annotations
+
+import logging
+
+from ultro.abilities import help_reply, is_help
+from ultro.gate import Gate
+from ultro.tasks import Tasks
+from ultro.timers import Timers
+
+log = logging.getLogger("ultro.commands")
+
+
+class Commands:
+    def __init__(self, gate: Gate | None = None, timers: Timers | None = None, tasks: Tasks | None = None) -> None:
+        self.gate = gate or Gate()
+        self.timers = timers or Timers()
+        self.tasks = tasks or Tasks(self.gate)
+
+    def handle(self, text: str) -> str | None:
+        reply = self.gate.answer(text)  # com confirmação pendente, a fala só pode ser sim ou não
+        if reply is not None:
+            return reply
+        if is_help(text):
+            return help_reply()
+        for handler in (self.timers.handle, self.tasks.handle):
+            try:
+                reply = handler(text)
+            except Exception:
+                log.exception("comando falhou")
+                return "Não consegui executar esse comando."
+            if reply is not None:
+                return reply
+        return None
+
+    def next_announcement(self) -> str | None:
+        """Aviso de timer vencido, para o loop falar quando o Ultro estiver livre."""
+        return self.timers.pop_due()

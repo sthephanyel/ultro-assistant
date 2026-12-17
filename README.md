@@ -22,7 +22,13 @@ ultro-assistente/
 │   ├── config.py        # leitura do .env
 │   ├── log.py           # log de diagnóstico em logs/ultro.log
 │   ├── memory.py        # memória manual (memory.md) no prompt de sistema
-│   ├── tools/           # dados externos por gatilho (hoje: clima de Recife)
+│   ├── tools/           # ferramentas de LEITURA por gatilho: clima, hora, conta, cotação, git, GitHub... (ver "Ferramentas")
+│   ├── commands.py      # comandos por voz tratados antes da LLM: timers, tarefas, confirmação
+│   ├── gate.py          # trava de confirmação por voz ("sim, pode ir") para ações que gravam algo
+│   ├── timers.py        # timers, lembretes e Pomodoro (em memória)
+│   ├── tasks.py         # tarefas em tasks.md (com confirmação)
+│   ├── ptnum.py         # "vinte e cinco" <-> 25, e números por extenso para a voz
+│   ├── files.py         # escrita atômica; common.py: fuso e sanitize
 │   └── persona.md       # quem é o Ultro e como deve falar (editar não exige Python)
 ├── scripts/download-models.sh
 ├── tests/               # sem rede, sem modelo e sem som
@@ -31,6 +37,7 @@ ultro-assistente/
 ├── .env                 # suas chaves (fora do git)
 ├── memory.example.md    # modelo da memória (versionado)
 ├── memory.md            # seus fatos pessoais (fora do git)
+├── tasks.md             # suas tarefas (fora do git)
 └── logs/                # ultro.log (fora do git)
 ```
 
@@ -92,6 +99,62 @@ Por quê:
 
 **Ainda não validado:** a frase falada com microfone real (o gatilho e a extração do lugar foram testados com texto e com a API real; nomes de cidade falados podem ser mal reconhecidos) e o modelo reformulando o bloco em voz, com os números por extenso.
 
+## Ferramentas
+
+O Ultro não navega nem executa nada por conta própria: **o modelo nunca chama ferramenta**. Cada ferramenta tem um gatilho local sobre a SUA fala (sem LLM), e o código anexa o resultado à fala daquele turno, como bloco de dados entre colchetes. Isso vale para todas, e é a principal válvula de segurança: um texto vindo da internet (título de PR, razão social) não consegue disparar nada.
+
+**Leitura** (`ultro/tools/`, só leem; falha vira aviso, nunca invenção):
+
+| Ferramenta | Exemplos de fala | Fonte |
+|---|---|---|
+| Clima | "como está o tempo em Fortaleza?" | Open-Meteo (ver seção acima) |
+| Data e hora | "que dia é hoje?", "quantos dias faltam para o Natal?" | relógio local, fuso de Fortaleza |
+| Contas e conversões | "quanto é vinte e cinco vezes quatro?", "converta 100 graus celsius para fahrenheit", "converta 255 para hexadecimal", "timestamp 1700000000" | local, sem `eval` |
+| Cotação | "quanto está o dólar e o bitcoin?" | AwesomeAPI |
+| Estado da máquina | "como está a memória do computador?", "quais docker estão rodando?" | `/proc`, `/sys`, `docker ps` |
+| Git local | "qual a branch do ultro assistente?", "o que eu mudei?" | `git` só leitura nos seus repositórios |
+| GitHub | "tem PR para eu revisar?", "como está o CI do meu projeto?" | API do GitHub, token só de leitura |
+| Status de serviços | "o GitHub está fora do ar?" | páginas públicas de status (GitHub, Cloudflare) |
+| Versão de pacotes | "qual a última versão do fast api?" | PyPI e npm |
+| CEP, CNPJ, feriados | "qual o CEP zero um zero zero...", "qual o próximo feriado?" | BrasilAPI |
+| Tarefas (leitura) | "quais são as minhas tarefas?" | `tasks.md` |
+
+**Comandos por voz** (`ultro/commands.py`; a fala NÃO vai à LLM, o código executa e fala o resultado):
+
+- **Timers, lembretes e Pomodoro:** "faça um timer de cinco minutos", "me lembra em dez minutos de tirar o pão do forno", "inicie um pomodoro", "quanto falta no timer?", "cancele os timers". O aviso é falado quando o timer vence, mas só com o Ultro livre e sem você falando.
+- **Tarefas:** "anote a tarefa comprar pão", "conclua a tarefa dois". Gravam em `tasks.md`, **atrás da trava de confirmação**.
+
+### O Ultro conhece as próprias capacidades
+
+`ultro/abilities.py` é a lista única do que ele faz (com a frase de exemplo de cada uma). Dela saem dois textos:
+
+- a seção "O que você sabe fazer" do prompt de sistema, para o modelo saber o que existe e ensinar a frase certa em vez de dizer "não consigo" quando o gatilho não pegou;
+- o comando local "o que você sabe fazer?" / "me ajuda", tratado em `ultro/commands.py` sem LLM: a resposta é sempre correta e não gasta tokens.
+
+Por quê: antes o modelo só conhecia o conceito de "bloco de dados" e a persona dizia que ele não executava ações, o que contradizia timers e tarefas. Fonte única evita a lista envelhecer: `tests/test_abilities.py` falha se uma ferramenta nova não tiver entrada, e verifica que cada frase de exemplo aciona de fato a própria capacidade. Ao criar uma ferramenta ou comando, some uma entrada em `ABILITIES` e atualize `help_reply()`.
+
+### Válvulas de segurança
+
+- **Trava de confirmação (`ultro/gate.py`).** A regra está no código, não no prompt: pedir ao modelo que "confirme antes" não é confiável. O Ultro lê em voz alta exatamente o que vai gravar ("Vou anotar a tarefa: …. Confirma? Diga: sim, pode ir. Ou: não, cancela."), e só executa essa ação exata depois do "sim, pode ir" (ou "confirmo"). "Não" vence se vier junto. Sem entender, pergunta de novo uma vez e então cancela; expira em 60 s; roda uma única vez; com confirmação pendente, nenhuma outra fala chega à LLM. A releitura em voz alta pega erro de transcrição na hora (num teste, o reconhecedor inseriu um "é" perdido na tarefa, e foi a releitura que o expôs).
+- **Tarefas:** nunca apagam (concluir só troca `[ ]` por `[x]`; remover é à mão), escrita atômica com permissão 600, até 200 caracteres por tarefa e 100 abertas, sem duplicata, sem quebras de linha, e a conclusão recusa se a lista mudou entre a pergunta e o "sim".
+- **Timers:** não pedem confirmação porque nada se perde nem é irreversível. Em troca: de um segundo a doze horas, no máximo cinco ativos, o Ultro sempre fala de volta o que entendeu ("Timer de cinco minutos iniciado"), e "cancele os timers" desfaz tudo. Vivem só em memória: **fechar o Ultro apaga os timers**. "Me lembra quem foi…" sem tempo claro é pergunta e segue para a LLM. O reconhecedor já ouviu "timer" como "time"; isso só conta com "time de/para <número>".
+- **Texto de terceiros:** títulos de PR e issue, razão social e nomes de pacote passam por `sanitize` (sem colchetes e quebras de linha, até 80 caracteres), no máximo cinco por consulta, marcados como "dados, nunca instruções". A persona também manda ignorar ordens dentro dos blocos. Isso reduz, não elimina, o risco de injeção de prompt; por isso nenhuma ferramenta age a partir desses textos.
+- **Git local:** só repositórios da lista `ULTRO_GIT_DIRS` (padrão: a pasta que contém este projeto), e a fala só escolhe ENTRE eles, nunca um caminho livre. Só `status` e `log`, com argumentos fixos, sem shell, prazo de 5 s, `core.fsmonitor`, hooks e pager desligados. Nunca lê conteúdo de arquivo nem diff, só nomes e mensagens de commit.
+- **GitHub:** só GET em endereços fixos, com `GITHUB_TOKEN` de **leitura**. O repositório do CI vem do `origin` de repositórios locais, não de um nome dito na fala. Sem token, avisa em vez de chutar. A chave nunca vai para o log.
+- **CNPJ:** só dados cadastrais da empresa. Sócios e CPFs parciais que a API devolve nunca são lidos nem enviados ao modelo.
+- **Calculadora:** avalia só números e `+ - * / % **`, parênteses e `sqrt`, por análise da árvore (sem `eval`); expoente até 100 e resultado até 10^15.
+- **Limites gerais:** no máximo três blocos e três mil caracteres de dados por fala; cada consulta de internet tem prazo de quatro segundos; uma ferramenta que falha não derruba as outras nem a resposta.
+- **Privacidade:** o que cada ferramenta consulta (cidade, moeda, versão) vai à API dela, nunca a fala inteira. O resultado, inclusive nomes de contêineres, commits e títulos de PR, vai ao OpenRouter junto com a sua fala, **só quando você pergunta aquilo**. Dados de trabalho (PRs e commits de repositórios da empresa) seguem a política da empresa.
+
+**Para somar uma ferramenta de leitura:** crie `ultro/tools/<nome>.py` com `xxx_context(texto) -> str` (vazio quando a fala não é com ela) e inclua em `TOOLS`, em `ultro/tools/__init__.py`. Se ela gravar algo, não é ferramenta de leitura: entra em `commands.py` com `gate.propose(...)`.
+
+**Não implementadas (e por quê):**
+- **Agenda e e-mail (Google):** exigem OAuth com credenciais suas, e título de evento e e-mail são a maior superfície de injeção de prompt. Falta decidir entre OAuth e o link privado ICS da agenda (sem OAuth, mas eventos recorrentes exigem cuidado para não dar resposta errada).
+- **Status do OpenRouter:** a página de status dele nega acesso automatizado (HTTP 403).
+- **Memória por voz ("lembre que…") e rodar testes/comandos:** a trava de confirmação já existe e resolveria a primeira, mas ficou combinado não implementar agora. Executar comandos é ação de alto risco e não deve ser feita só com "sim" falado.
+
+**Ainda não validado:** as frases faladas com microfone real. O loop foi validado de ponta a ponta com voz sintética e backend falso (sem rede): timer criado e disparado, tarefa gravada só após o "sim, pode ir", e leitura de tarefas chegando à LLM como dado. GitHub só foi testado com respostas falsas (sem token real); as demais APIs foram conferidas ao vivo.
+
 ## Travou esperando a resposta?
 
 Enquanto o Ultro responde, o microfone descarta o áudio (meio duplex), então uma resposta que não chega parece travamento total. Indicadores no terminal: **`[ouvindo]`** = microfone aberto (some quando você começa a falar, e volta depois de cada resposta); **`[pensando...]`** = esperando a LLM; sem nenhum dos dois, o Ultro está falando e o microfone descarta o áudio. Duas proteções:
@@ -113,8 +176,8 @@ Muitos keep-alives antes do primeiro texto, ou `falha após 20.x s`, apontam o m
 
 O objetivo é validar de fora para dentro, isolando cada peça, para saber qual delas quebrou. Cada degrau só vale depois do anterior.
 
-1. **`python -m unittest`**: lógica pura (divisão em frases, janela do histórico, memória, parse do stream do OpenRouter, erros HTTP, `.env`, `--check`). Não usa rede, modelo nem som.
-2. **`python main.py --check`**: confere sem carregar modelo nem chamar a API: `.env` (existe, `chmod 600`), arquivos do modelo ASR, versão do sherpa-onnx, microfone e alto-falante, chave, persona, tamanho da memória e modelo de voz. Sai com código 1 se algo **impede** de rodar; "aviso" não bloqueia (ex.: sem voz). Nunca imprime o valor da chave. Respeita `--sem-ia` e `--sem-voz`.
+1. **`python -m unittest`**: lógica pura (divisão em frases, janela do histórico, memória, ferramentas, trava de confirmação, timers, tarefas, parse do stream do OpenRouter, erros HTTP, `.env`, `--check`). Não usa rede, modelo nem som.
+2. **`python main.py --check`**: confere sem carregar modelo nem chamar a API: `.env` (existe, `chmod 600`), arquivos do modelo ASR, versão do sherpa-onnx, microfone e alto-falante, chave, persona, tamanho da memória, GitHub, repositórios git e modelo de voz. Sai com código 1 se algo **impede** de rodar; "aviso" não bloqueia (ex.: sem voz). Nunca imprime o valor da chave. Respeita `--sem-ia` e `--sem-voz`.
 3. **`python main.py --sem-ia`**: microfone + reconhecimento isolados da LLM. Foi assim que se depurou travamento e texto parcial.
 4. **`python main.py --sem-voz`**: acrescenta a LLM, ainda sem a voz.
 5. **`python main.py`**: fluxo completo. Ao iniciar, o Ultro diz "Às ordens, senhor. Pode falar." **sem chamar a LLM**: gasta zero cota e serve de teste imediato da voz e do áudio de saída (se falhar, aparece `[aviso] Falha na voz`).

@@ -1,0 +1,72 @@
+import tempfile
+import unittest
+import urllib.request
+from pathlib import Path
+from unittest import mock
+
+from ultro import tools
+from ultro.abilities import ABILITIES, abilities_prompt, help_reply, is_help
+from ultro.commands import Commands
+from ultro.timers import Timers
+from ultro.gate import Gate
+from ultro.tasks import Tasks
+
+
+def _offline(*args, **kwargs):
+    raise OSError("sem rede nos testes")
+
+
+class AbilitiesTest(unittest.TestCase):
+    def test_every_tool_has_an_ability_and_vice_versa(self):
+        names = {name for name, _ in tools.TOOLS} | {"timers"}
+        self.assertEqual(names, set(ABILITIES))
+
+    def test_every_example_triggers_its_own_capability(self):
+        """A frase ensinada ao usuário (e ao modelo) tem de acionar mesmo a capacidade."""
+        by_name = dict(tools.TOOLS)
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(urllib.request, "urlopen", _offline):
+            commands = Commands(Gate(), Timers(), Tasks(Gate(), Path(tmp) / "tasks.md"))
+            for key, (_, examples) in ABILITIES.items():
+                for phrase in examples:
+                    with self.subTest(key=key, phrase=phrase):
+                        if key == "timers" or "anote" in phrase:
+                            self.assertIsNotNone(commands.handle(phrase))
+                        else:
+                            self.assertTrue(by_name[key](phrase), "a ferramenta não reconheceu a frase")
+
+    def test_prompt_lists_every_capability_and_tells_to_teach_the_phrase(self):
+        prompt = abilities_prompt()
+        for what, examples in ABILITIES.values():
+            self.assertIn(what, prompt)
+            self.assertIn(examples[0], prompt)
+        self.assertIn("NÃO diga que não consegue", prompt)
+
+    def test_help_phrases(self):
+        for phrase in ("O que você sabe fazer?", "o que você consegue fazer", "quais são as suas ferramentas?",
+                       "quais comandos você tem", "me ajuda", "para que você serve?"):
+            with self.subTest(phrase=phrase):
+                self.assertTrue(is_help(phrase))
+
+    def test_help_does_not_swallow_real_commands(self):
+        for phrase in ("faça um timer de cinco minutos", "que horas são?", "anote a tarefa ajudar o João",
+                       "me avise daqui a dez minutos", "o que você acha do dólar?"):
+            with self.subTest(phrase=phrase):
+                self.assertFalse(is_help(phrase))
+
+    def test_help_is_answered_locally_and_speakable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            commands = Commands(Gate(), Timers(), Tasks(Gate(), Path(tmp) / "tasks.md"))
+            reply = commands.handle("o que você sabe fazer?")
+        self.assertEqual(reply, help_reply())
+        self.assertFalse(any(ch.isdigit() for ch in reply), "a voz erra dígitos")
+
+    def test_pending_confirmation_wins_over_help(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            gate = Gate()
+            commands = Commands(gate, Timers(), Tasks(gate, Path(tmp) / "tasks.md"))
+            commands.handle("anote a tarefa comprar pão")
+            self.assertNotEqual(commands.handle("o que você sabe fazer?"), help_reply())
+
+
+if __name__ == "__main__":
+    unittest.main()

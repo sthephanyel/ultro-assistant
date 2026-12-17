@@ -22,6 +22,7 @@ import urllib.request
 from pathlib import Path
 from typing import Callable, Iterator
 
+from ultro.abilities import abilities_prompt
 from ultro.config import ROOT
 from ultro.memory import MEMORY_FILE, memory_block
 
@@ -56,8 +57,8 @@ def load_persona() -> str:
 
 
 def load_system(memory_file: Path = MEMORY_FILE) -> str:
-    """Prompt de sistema: persona + memória (se houver). Lido uma vez ao iniciar."""
-    return "\n\n".join(part for part in (load_persona(), memory_block(memory_file)) if part)
+    """Prompt de sistema: persona + capacidades + memória (se houver). Lido uma vez ao iniciar."""
+    return "\n\n".join(part for part in (load_persona(), abilities_prompt(), memory_block(memory_file)) if part)
 
 
 class OpenRouter:

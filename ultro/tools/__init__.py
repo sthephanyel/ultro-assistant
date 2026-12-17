@@ -1,16 +1,59 @@
-"""Dados externos que o código consulta e anexa à fala do turno.
+"""Dados externos que o código consulta e anexa à fala do turno (só leitura).
 
-Cada ferramenta tem um gatilho local e determinístico (sem LLM) e só acessa a
-fonte escrita no próprio módulo. Para somar uma nova: crie o módulo, com uma
-função `xxx_context(text) -> str` que devolve "" quando a fala não é com ela, e
-inclua-a em `context_for`.
+Cada ferramenta tem um gatilho local e determinístico (sem LLM) e só acessa a fonte
+escrita no próprio módulo. Para somar uma nova: crie o módulo, com uma função
+`xxx_context(texto) -> str` que devolve "" quando a fala não é com ela, e inclua-a em
+TOOLS. O MODELO NUNCA CHAMA FERRAMENTAS: quem decide é o gatilho, sobre a fala do usuário.
+
+Válvulas gerais (valem para todas):
+- uma ferramenta que falha ou levanta exceção nunca derruba a resposta (vira log);
+- no máximo MAX_BLOCKS blocos por fala e MAX_CHARS caracteres no total, para uma fala
+  que acione muitas fontes não inflar o prompt;
+- as ferramentas só leem. Ações com efeito colateral (timers, tarefas) ficam em
+  ultro/commands.py, atrás da trava de confirmação quando persistem algo.
 """
 
 from __future__ import annotations
 
+import logging
+
+from ultro.tasks import tasks_context
+from ultro.tools.brasil import brasil_context
+from ultro.tools.calc import calc_context
+from ultro.tools.clock import clock_context
+from ultro.tools.github import github_context
+from ultro.tools.gitlocal import gitlocal_context
+from ultro.tools.packages import packages_context
+from ultro.tools.quotes import quotes_context
+from ultro.tools.status import status_context
+from ultro.tools.system import system_context
 from ultro.tools.weather import weather_context
 
+log = logging.getLogger("ultro.tools")
 
-def context_for(text: str) -> str:
+TOOLS = (
+    ("clock", clock_context), ("calc", calc_context), ("weather", weather_context), ("quotes", quotes_context),
+    ("brasil", brasil_context), ("packages", packages_context), ("status", status_context),
+    ("github", github_context), ("gitlocal", gitlocal_context), ("system", system_context),
+    ("tasks", tasks_context),
+)
+MAX_BLOCKS = 3
+MAX_CHARS = 3000
+
+
+def context_for(text: str, tools=TOOLS) -> str:
     """Blocos de dados externos relevantes para a fala ("" se nenhum)."""
-    return "\n\n".join(block for block in (weather_context(text),) if block)
+    blocks = []
+    for name, tool in tools:
+        try:
+            block = tool(text)
+        except Exception:
+            log.exception("ferramenta %s falhou", name)
+            continue
+        if block:
+            log.info("ferramenta acionada: %s", name)
+            blocks.append(block)
+        if len(blocks) >= MAX_BLOCKS:
+            break
+    joined = "\n\n".join(blocks)
+    return joined if len(joined) <= MAX_CHARS else joined[: MAX_CHARS - 2] + "…]"

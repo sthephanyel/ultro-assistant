@@ -1,0 +1,72 @@
+"""Lista única do que o Ultro sabe fazer. Dela saem DOIS textos, para nunca divergirem:
+
+- a seção "O que você sabe fazer" do prompt de sistema (o modelo passa a conhecer as
+  capacidades e a frase certa de cada uma);
+- a resposta falada do comando local "o que você sabe fazer?" (ultro/commands.py), que não
+  passa pela LLM e portanto é sempre correta.
+
+Ao criar uma ferramenta nova em ultro/tools/__init__.py (ou um comando novo), some uma
+entrada aqui: tests/test_abilities.py falha se a chave faltar ou se a frase de exemplo
+não acionar a própria capacidade.
+"""
+
+from __future__ import annotations
+
+import re
+
+from ultro.ptnum import plain
+
+# chave (nome em TOOLS ou "timers") -> (o que faz, frases de exemplo, escritas como se fala)
+ABILITIES: dict[str, tuple[str, tuple[str, ...]]] = {
+    "clock": ("dizer hora, data, dia da semana e contar dias", ("que horas são?", "quantos dias faltam para o Natal?")),
+    "calc": ("fazer contas, porcentagens, conversões de unidade e de base", ("quanto é quinze por cento de duzentos?",)),
+    "weather": ("dizer o clima e a previsão, da sua cidade ou de outro lugar", ("como está o tempo em Fortaleza?",)),
+    "quotes": ("consultar a cotação de dólar, euro e bitcoin", ("qual a cotação do dólar?",)),
+    "brasil": ("consultar CEP, CNPJ e feriados nacionais", ("qual o próximo feriado?",)),
+    "packages": ("dizer a última versão de um pacote do PyPI ou do npm", ("qual a última versão do pacote requests?",)),
+    "status": ("dizer se o GitHub ou a Cloudflare estão fora do ar", ("o GitHub está fora do ar?",)),
+    "github": ("listar pull requests, issues e o resultado do CI no GitHub", ("tenho pull requests abertas?",)),
+    "gitlocal": ("mostrar o status e os últimos commits dos repositórios locais", ("o que eu mudei no repositório?",)),
+    "system": ("dizer o estado do computador: memória, processador, disco, bateria e Docker", ("como está o computador?",)),
+    "tasks": ("ler a lista de tarefas, anotar uma tarefa e concluir uma pelo número, com confirmação por voz",
+              ("quais são as minhas tarefas?", "anote a tarefa comprar pão")),
+    "timers": ("criar timers, lembretes e Pomodoro, listar e cancelar",
+               ("faça um timer de cinco minutos", "me avise daqui a dez minutos para tomar água", "inicie um Pomodoro")),
+}
+
+LIMITS = "Ele não executa ações no computador, não navega na internet e não altera nada sem sua confirmação."
+
+_HELP = re.compile(
+    r"o que (voce )?(sabe|consegue|pode|faz)( fazer)?\b|o que voce faz|para que voce serve|"
+    r"quais (sao )?(os |as )?(seus |suas )?(comandos|ferramentas|funcoes|recursos|capacidades|habilidades)|"
+    r"^(me )?(ajud\w+|ajuda)( ai| a)?$|como (eu )?(te |lhe )?(uso|utilizo)|lista (de )?(comandos|ferramentas)"
+)
+
+
+def abilities_prompt() -> str:
+    """Seção do prompt de sistema."""
+    lines = ["O que você sabe fazer (o código executa isto quando o usuário diz a frase; você só conhece e orienta):"]
+    for what, examples in ABILITIES.values():
+        lines.append(f"- {what}. Exemplos: " + " | ".join(f"\"{e}\"" for e in examples))
+    lines.append(
+        "- Se o usuário perguntar o que você faz, ou pedir algo desta lista de um jeito que o sistema não reconheceu "
+        "(você não recebeu bloco de dados nem confirmação), NÃO diga que não consegue: explique que consegue e "
+        "ensine a frase de exemplo mais próxima. Se o pedido não está na lista, diga com clareza que ainda não faz isso."
+    )
+    return "\n".join(lines)
+
+
+def is_help(text: str) -> bool:
+    return bool(_HELP.search(plain(text)))
+
+
+def help_reply() -> str:
+    """Resposta falada (sem dígitos, curta), lida direto pela voz."""
+    return (
+        "Posso dizer hora e data, fazer contas e conversões, e dar o clima de qualquer lugar. "
+        "Consulto cotação, CEP, CNPJ, feriados, versão de pacotes e se o GitHub caiu. "
+        "Mostro pull requests e issues, os commits e o status dos seus repositórios, e o estado do computador. "
+        "Guardo suas tarefas e crio timers, lembretes e Pomodoro. "
+        "Basta pedir naturalmente, por exemplo: faça um timer de cinco minutos. "
+        "Não executo ações no computador, e só anoto algo depois da sua confirmação."
+    )

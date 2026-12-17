@@ -29,6 +29,7 @@ from ultro.audio import asr  # noqa: E402
 from ultro.audio.tts import Voice, create_voice  # noqa: E402
 from ultro import log as ultro_log  # noqa: E402
 from ultro import tools  # noqa: E402
+from ultro.commands import Commands  # noqa: E402
 from ultro.llm import Chat, LLMError, OpenRouter, load_system  # noqa: E402
 
 CHANNELS = 1
@@ -99,6 +100,7 @@ def run(use_ai: bool, use_voice: bool) -> None:
     stream = asr.create_stream(recognizer)
 
     chat = Chat(OpenRouter(), load_system(), context_for=tools.context_for) if use_ai else None
+    commands = Commands() if use_ai else None  # timers, tarefas e confirmações: tratados antes da LLM
     voice = load_voice() if use_ai and use_voice else None
 
     # Ligado enquanto o Ultro responde/fala. Nesse tempo o microfone continua
@@ -142,6 +144,9 @@ def run(use_ai: bool, use_voice: bool) -> None:
                 if busy.is_set():
                     was_busy = True
                     continue
+                if commands and not last_partial and (alert := commands.next_announcement()):
+                    start_reply(None, alert)  # timer vencido: fala só com o Ultro livre e sem você falando
+                    continue
                 if was_busy:  # resposta terminou: recomeça o reconhecimento do zero
                     recognizer.reset(stream)
                     last_partial, was_busy = "", False
@@ -164,7 +169,12 @@ def run(use_ai: bool, use_voice: bool) -> None:
                     recognizer.reset(stream)
                     last_partial = ""
                     if text and chat:
-                        start_reply(chat, text)
+                        # comando local (timer, tarefa, confirmação) ou conversa com a LLM
+                        spoken = commands.handle(text)
+                        if spoken is not None:
+                            start_reply(None, spoken)
+                        else:
+                            start_reply(chat, text)
                     elif text:  # sem IA: já pode ouvir a próxima frase
                         show_listening()
     except KeyboardInterrupt:

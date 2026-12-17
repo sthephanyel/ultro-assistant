@@ -17,6 +17,7 @@ from pathlib import Path
 from ultro.audio import asr, tts
 from ultro import config
 from ultro import llm, memory
+from ultro.tools import gitlocal
 
 OK, WARN, MISSING = "ok", "aviso", "falta"
 
@@ -37,6 +38,19 @@ def check_memory(path: Path = memory.MEMORY_FILE):
     if size > memory.MAX_CHARS:
         return (WARN, "memória", f"{size} caracteres (acima de {memory.MAX_CHARS}): vai inteira em toda chamada e aumenta o custo")
     return (OK, "memória", f"{size} caracteres")
+
+
+def check_github(env):
+    if env.get("GITHUB_TOKEN"):
+        return (OK, "GitHub", "GITHUB_TOKEN definido (use um token com permissão só de leitura)")
+    return (WARN, "GitHub", "sem GITHUB_TOKEN: perguntas sobre PRs, issues e CI avisam que não estão configuradas")
+
+
+def check_git_dirs():
+    repos = gitlocal.find_repos()
+    if not repos:
+        return (WARN, "git local", "nenhum repositório nas pastas de ULTRO_GIT_DIRS (padrão: a pasta que contém este projeto)")
+    return (OK, "git local", f"{len(repos)} repositório(s) consultável(is) (só leitura)")
 
 
 def check_files(name: str, files, severity: str, hint: str):
@@ -98,6 +112,7 @@ def run(use_ai: bool = True, use_voice: bool = True, env=None, sherpa_version=No
         results.append(check_api_key(env))
         results.append(check_files("persona", [llm.PERSONA_FILE], MISSING, ""))
         results.append(check_memory())
+        results.extend([check_github(env), check_git_dirs()])
     if use_voice:
         voice_files = ([tts.VOICE_DIR / "tokens.txt", tts.VOICE_DIR / "espeak-ng-data",
                         *tts.VOICE_DIR.glob("*.onnx")] if tts.VOICE_DIR.is_dir() else [tts.VOICE_DIR])
