@@ -55,6 +55,10 @@ class Gate:
     def waiting(self) -> bool:
         return self._pending is not None
 
+    def live(self) -> bool:
+        """Há uma confirmação esperando E ainda dentro do prazo (a barra de estado usa isto)."""
+        return self._pending is not None and self._clock() <= self._pending.expires
+
     def propose(self, description: str, action: Callable[[], str]) -> str:
         """Guarda a ação e devolve a pergunta a falar."""
         replaced = self._pending is not None

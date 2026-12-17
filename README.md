@@ -28,9 +28,12 @@ ultro-assistente/
 │   ├── timers.py        # timers, lembretes e Pomodoro (em memória)
 │   ├── tasks.py         # tarefas em tasks.md (com confirmação)
 │   ├── ptnum.py         # "vinte e cinco" <-> 25, e números por extenso para a voz
+│   ├── overlay/         # barra de estado no topo da tela (--barra): cliente, medidor de áudio e janela Qt
 │   ├── files.py         # escrita atômica; common.py: fuso e sanitize
 │   └── persona.md       # quem é o Ultro e como deve falar (editar não exige Python)
 ├── scripts/download-models.sh
+├── scripts/setup-barra.sh   # cria .venv-barra (só para --barra)
+├── requirements-overlay.txt
 ├── tests/               # sem rede, sem modelo e sem som
 ├── models/              # modelos baixados (fora do git)
 ├── .env.example         # modelo de configuração (versionado)
@@ -82,6 +85,32 @@ Por quê:
 - **Nada é cortado em silêncio.** Acima de 2000 caracteres o `--check` avisa e o arquivo continua indo inteiro; o custo em tokens de cada chamada é seu.
 - **Fora do git.** Tem dados pessoais, e `memory.md` está no `.gitignore`. Os fatos vão ao provedor do OpenRouter a cada chamada (ver `OPENROUTER_DATA_COLLECTION`).
 - **No prompt de sistema, não na fala.** O prefixo fica estável entre chamadas, o que permite cache quando o prompt crescer.
+
+## Barra de estado (opcional: `--barra`)
+
+Faixa de 6 px colada no topo da tela, por cima de tudo, sem foco e sem capturar clique:
+
+| Estado | Cor | O que mostra |
+|---|---|---|
+| ouvindo | verde | medidor central que cresce com o volume do **seu microfone**; em silêncio a linha fina "respira" devagar (mostra que está vivo) |
+| pensando | âmbar | trecho que vai e volta (esperando o 1º token do modelo) |
+| falando | ciano | medidor central que acompanha o volume **da voz do Ultro** |
+| aguardando confirmação | azul | trecho central pulsando devagar enquanto uma ação (ex.: anotar tarefa) espera o seu "sim, pode ir"; volta a "ouvindo" quando você responde ou o prazo de 60 s vence |
+| aviso de timer | roxo | faixa cheia pulsando rápido enquanto o Ultro fala o aviso do timer/lembrete |
+| erro | vermelho | faixa cheia por 1,5 s |
+
+As trocas de estado têm transição suave (cor desliza em cerca de 150 ms e a forma nova aparece em fade-in de 180 ms).
+
+Preparar (uma vez): `./scripts/setup-barra.sh`, depois `.venv/bin/python main.py --barra --check`. Rodar: `.venv/bin/python main.py --barra`. Sem `--barra` nada muda; se o ambiente não permitir, o Ultro avisa e segue sem a barra.
+
+Como funciona: a barra é um processo à parte (`ultro/overlay/bar.py`) que só desenha. O Ultro manda estado e um número de 0 a 1 por um socket Unix em `$XDG_RUNTIME_DIR`, sem bloquear e ignorando erro: se a barra cair, o Ultro continua. Nada do que você diz ou ele fala trafega por lá. O nível da voz sai do próprio áudio sintetizado, na hora em que toca (`play_with_levels`, em `tts.py`); o do microfone, de cada bloco de 100 ms do loop.
+
+Por quê (decisões):
+- **layer-shell**: é o protocolo que KDE, Sway e Hyprland oferecem para barras (sempre por cima, sem moldura, fora da barra de tarefas). O Qt não o expõe em Python, então `bar.py` chama a API C++ do `layer-shell-qt` por `ctypes`. Só Wayland; no GNOME puro não há layer-shell.
+- **`.venv-barra` separado, Python 3.14**: o PySide6 6.12 em Python < 3.12 decrementa a contagem de `None` a cada método que retorna vazio (medido: -1000 a cada 1000 chamadas) e o processo cai em segundos. O `.venv` principal é 3.10. O `--check --barra` repete esse teste e avisa se o Python da barra é afetado.
+- **PySide6 exatamente igual ao Qt do sistema** (`pacman -Q qt6-base`, hoje 6.12.0): o plugin layer-shell do sistema usa a API privada do Qt. Se o Qt do sistema atualizar, ajuste `requirements-overlay.txt` e rode o setup de novo; o `--check --barra` acusa a diferença.
+- **processo e socket por pid**: a barra encerra sozinha se o Ultro morrer (kill -9 incluído) e apaga o socket; Ctrl+C e SIGTERM também fecham limpo.
+- Desenho com `setBrush` + `drawRect`: o `fillRect(QRectF, gradiente)` do PySide6 derrubou o processo no Python 3.10.
 
 ## Dados da internet (clima)
 

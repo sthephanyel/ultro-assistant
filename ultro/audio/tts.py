@@ -18,11 +18,13 @@ import queue
 import re
 import sys
 import threading
+import time
 from typing import Callable, Iterable
 
 import numpy as np
 
 from ultro.config import ROOT
+from ultro.overlay.levels import envelope
 
 log = logging.getLogger("ultro.tts")
 VOICE_DIR = ROOT / "models" / "vits-piper-pt_BR-faber-medium-int8"
@@ -143,8 +145,36 @@ class Voice:
                 thread.join()
 
 
-def create_voice() -> Voice:
-    """Carrega o Piper e devolve a `Voice` real. Levanta FileNotFoundError."""
+def play_with_levels(samples, rate, start, wait, on_level, clock=time.monotonic, sleep=time.sleep) -> None:
+    """Toca `samples` e, enquanto toca, informa o volume de cada 50 ms em `on_level` (0 a 1).
+
+    `start` inicia a reprodução sem bloquear e `wait` espera o fim. Os níveis saem do próprio
+    áudio, no ritmo da reprodução, para a barra acompanhar o que se ouve. Um erro em
+    `on_level` nunca interrompe a fala.
+    """
+    levels = envelope(samples, rate)
+    start()
+    begun = clock()
+    for index, level in enumerate(levels):
+        pause = begun + index * 0.05 - clock()
+        if pause > 0:
+            sleep(pause)
+        try:
+            on_level(level)
+        except Exception:
+            log.debug("on_level falhou", exc_info=True)
+    wait()
+    try:
+        on_level(0.0)
+    except Exception:
+        log.debug("on_level falhou", exc_info=True)
+
+
+def create_voice(on_level: Callable[[float], None] | None = None) -> Voice:
+    """Carrega o Piper e devolve a `Voice` real. Levanta FileNotFoundError.
+
+    `on_level`, se dado, recebe o volume da fala enquanto ela toca (usado pela barra).
+    """
     onnx_files = sorted(VOICE_DIR.glob("*.onnx")) if VOICE_DIR.is_dir() else []
     tokens = VOICE_DIR / "tokens.txt"
     espeak = VOICE_DIR / "espeak-ng-data"
@@ -174,7 +204,10 @@ def create_voice() -> Voice:
         return np.asarray(audio.samples, dtype=np.float32), audio.sample_rate
 
     def play(samples: np.ndarray, sample_rate: int) -> None:
-        sd.play(samples, sample_rate)
-        sd.wait()
+        if on_level is None:
+            sd.play(samples, sample_rate)
+            sd.wait()
+            return
+        play_with_levels(samples, sample_rate, lambda: sd.play(samples, sample_rate), sd.wait, on_level)
 
     return Voice(synth, play)

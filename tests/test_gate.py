@@ -54,6 +54,14 @@ class GateTest(unittest.TestCase):
         self.gate.answer("sim, pode ir, não, cancela")
         self.assertEqual(self.ran, [])
 
+    def test_live_is_true_only_while_pending_and_within_the_deadline(self):
+        self.assertFalse(self.gate.live())
+        self.gate.propose("x", self.action())
+        self.assertTrue(self.gate.live())
+        self.clock.now = 61
+        self.assertFalse(self.gate.live())  # venceu: a barra volta a "ouvindo"
+        self.assertTrue(self.gate.waiting)  # a pendência só é limpa na próxima fala
+
     def test_unclear_asks_again_once_then_cancels(self):
         self.gate.propose("x", self.action())
         self.assertIn("Não entendi", self.gate.answer("hum talvez"))

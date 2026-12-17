@@ -29,7 +29,9 @@ from ultro.audio import asr  # noqa: E402
 from ultro.audio.tts import Voice, create_voice  # noqa: E402
 from ultro import log as ultro_log  # noqa: E402
 from ultro import tools  # noqa: E402
+from ultro import overlay  # noqa: E402
 from ultro.commands import Commands  # noqa: E402
+from ultro.overlay.levels import level_of  # noqa: E402
 from ultro.llm import Chat, LLMError, OpenRouter, load_system  # noqa: E402
 
 CHANNELS = 1
@@ -44,17 +46,30 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Assistente de voz local.")
     parser.add_argument("--sem-ia", action="store_true", help="só transcreve: sem LLM e sem voz")
     parser.add_argument("--sem-voz", action="store_true", help="responde só em texto")
+    parser.add_argument("--barra", action="store_true", help="mostra a barra de estado no topo da tela (ver README)")
     parser.add_argument("--check", action="store_true", help="confere o ambiente e sai")
     return parser.parse_args()
 
 
-def load_voice() -> Voice | None:
+def load_voice(on_level=None) -> Voice | None:
     """Carrega a voz; sem o modelo, segue só com texto (com aviso)."""
     try:
-        return create_voice()
+        return create_voice(on_level)
     except FileNotFoundError as exc:
         print(f"[aviso] Voz indisponível, seguindo só com texto.\n{exc}\n", file=sys.stderr)
         return None
+
+
+bar: overlay.Overlay | overlay.NullOverlay = overlay.NullOverlay()  # run() troca pela real com --barra
+
+
+def open_bar() -> overlay.Overlay | overlay.NullOverlay:
+    """Abre a barra de estado; se o ambiente não permitir, avisa e segue sem ela."""
+    try:
+        return overlay.start()
+    except overlay.OverlayUnavailable as exc:
+        print(f"[aviso] Barra indisponível, seguindo sem ela: {exc}", file=sys.stderr)
+        return overlay.NullOverlay()
 
 
 def show_listening() -> None:
@@ -62,11 +77,15 @@ def show_listening() -> None:
     print(LISTENING, end="", flush=True)
 
 
-def speak_reply(chat: Chat | None, voice: Voice | None, text: str) -> None:
-    """Imprime a resposta em streaming e a fala. Se `chat` é None, só fala `text`."""
+def speak_reply(chat: Chat | None, voice: Voice | None, text: str, state: str = "speaking") -> None:
+    """Imprime a resposta em streaming e a fala. Se `chat` é None, só fala `text`.
+
+    `state` é o estado da barra enquanto fala ("alert" para aviso de timer).
+    """
     pieces = chat.reply(text) if chat else iter([text])
 
     def clear_thinking() -> None:
+        bar.state(state)
         print("\r" + " " * 40 + "\rUltro: ", end="", flush=True)
 
     def echo():
@@ -78,6 +97,7 @@ def speak_reply(chat: Chat | None, voice: Voice | None, text: str) -> None:
             print(piece, end="", flush=True)
             yield piece
 
+    bar.state("thinking" if chat else state)
     print(f"Ultro: {THINKING if chat else ''}", end="", flush=True)
     try:
         if voice:
@@ -87,11 +107,13 @@ def speak_reply(chat: Chat | None, voice: Voice | None, text: str) -> None:
                 pass
     except LLMError as exc:
         clear_thinking()
+        bar.state("error")
         print(f"\n[erro] Falha ao consultar a LLM: {exc}", file=sys.stderr)
     print("\n")
 
 
-def run(use_ai: bool, use_voice: bool) -> None:
+def run(use_ai: bool, use_voice: bool, use_bar: bool = False) -> None:
+    global bar
     log_path = ultro_log.setup()
     log.info("iniciando (ia=%s voz=%s)", use_ai, use_voice)
     print(f"Log de diagnóstico: {log_path}")
@@ -101,26 +123,29 @@ def run(use_ai: bool, use_voice: bool) -> None:
 
     chat = Chat(OpenRouter(), load_system(), context_for=tools.context_for) if use_ai else None
     commands = Commands() if use_ai else None  # timers, tarefas e confirmações: tratados antes da LLM
-    voice = load_voice() if use_ai and use_voice else None
+    if use_bar:
+        bar = open_bar()
+    voice = load_voice(bar.level) if use_ai and use_voice else None
 
     # Ligado enquanto o Ultro responde/fala. Nesse tempo o microfone continua
     # sendo lido, mas o áudio é descartado (evita transcrever a própria voz).
     busy = threading.Event()
 
-    def respond(chat_: Chat | None, text: str) -> None:
+    def respond(chat_: Chat | None, text: str, state: str = "speaking") -> None:
         started = time.monotonic()
         try:
-            speak_reply(chat_, voice, text)
+            speak_reply(chat_, voice, text, state)
         except Exception as exc:  # falha aqui não pode travar o microfone
             log.exception("erro ao responder")
+            bar.state("error")
             print(f"\n[erro] {type(exc).__name__}: {exc}", file=sys.stderr)
         finally:
             log.info("resposta encerrada após %.1f s (microfone liberado)", time.monotonic() - started)
             busy.clear()
 
-    def start_reply(chat_: Chat | None, text: str) -> None:
+    def start_reply(chat_: Chat | None, text: str, state: str = "speaking") -> None:
         busy.set()
-        threading.Thread(target=respond, args=(chat_, text), daemon=True).start()
+        threading.Thread(target=respond, args=(chat_, text, state), daemon=True).start()
 
     print("\nModelo carregado.")
     if not use_ai:
@@ -133,6 +158,7 @@ def run(use_ai: bool, use_voice: bool) -> None:
 
     last_partial = ""
     was_busy = False
+    bar_mode = None  # estado de repouso já enviado à barra (None = reenviar)
 
     try:
         with sd.InputStream(
@@ -142,10 +168,16 @@ def run(use_ai: bool, use_voice: bool) -> None:
                 audio, _ = microphone.read(BLOCK_SIZE)
 
                 if busy.is_set():
-                    was_busy = True
+                    was_busy, bar_mode = True, None
                     continue
+                # confirmação pendente (dentro do prazo) = azul pulsando; senão, ouvindo
+                mode = "confirming" if commands and commands.gate.live() else "listening"
+                if mode != bar_mode:
+                    bar.state(mode)
+                    bar_mode = mode
+                bar.level(level_of(audio))  # o microfone aparece na barra enquanto você fala
                 if commands and not last_partial and (alert := commands.next_announcement()):
-                    start_reply(None, alert)  # timer vencido: fala só com o Ultro livre e sem você falando
+                    start_reply(None, alert, "alert")  # timer vencido: fala só com o Ultro livre e sem você falando
                     continue
                 if was_busy:  # resposta terminou: recomeça o reconhecimento do zero
                     recognizer.reset(stream)
@@ -182,10 +214,12 @@ def run(use_ai: bool, use_voice: bool) -> None:
     except sd.PortAudioError as exc:
         print(f"\nErro ao acessar o microfone: {exc}", file=sys.stderr)
         raise
+    finally:
+        bar.close()
 
 
 if __name__ == "__main__":
     args = parse_args()
     if args.check:
-        sys.exit(check.run(use_ai=not args.sem_ia, use_voice=not args.sem_voz))
-    run(use_ai=not args.sem_ia, use_voice=not args.sem_voz)
+        sys.exit(check.run(use_ai=not args.sem_ia, use_voice=not args.sem_voz, use_bar=args.barra))
+    run(use_ai=not args.sem_ia, use_voice=not args.sem_voz, use_bar=args.barra)

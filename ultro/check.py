@@ -89,8 +89,16 @@ def check_api_key(env):
     return (MISSING, "LLM (openrouter)", "defina OPENROUTER_API_KEY no .env ou no terminal")
 
 
+def check_overlay(probe):
+    """Só roda com --barra. Falha aqui é aviso: o Ultro funciona sem a barra."""
+    error = probe()
+    if error is None:
+        return (OK, "barra de estado", "PySide6 e layer-shell carregam")
+    return (WARN, "barra de estado", f"{error} (ver README: Barra de estado)")
+
+
 def run(use_ai: bool = True, use_voice: bool = True, env=None, sherpa_version=None,
-        query_devices=None, print_=print) -> int:
+        query_devices=None, print_=print, use_bar: bool = False, overlay_probe=None) -> int:
     """Imprime o relatório e devolve 1 se algo impede de rodar, senão 0."""
     env = os.environ if env is None else env
     if sherpa_version is None:
@@ -118,6 +126,12 @@ def run(use_ai: bool = True, use_voice: bool = True, env=None, sherpa_version=No
                         *tts.VOICE_DIR.glob("*.onnx")] if tts.VOICE_DIR.is_dir() else [tts.VOICE_DIR])
         results.append(check_files("modelo de voz", voice_files, WARN,
                                    "rode ./scripts/download-models.sh voz (sem ele, só texto)"))
+
+    if use_bar:
+        if overlay_probe is None:
+            from ultro import overlay
+            overlay_probe = overlay.probe
+        results.append(check_overlay(overlay_probe))
 
     marks = {OK: "[ ok  ]", WARN: "[aviso]", MISSING: "[FALTA]"}
     for status, name, detail in results:
