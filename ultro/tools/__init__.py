@@ -9,8 +9,8 @@ Válvulas gerais (valem para todas):
 - uma ferramenta que falha ou levanta exceção nunca derruba a resposta (vira log);
 - no máximo MAX_BLOCKS blocos por fala e MAX_CHARS caracteres no total, para uma fala
   que acione muitas fontes não inflar o prompt;
-- as ferramentas só leem. Ações com efeito colateral (timers, tarefas) ficam em
-  ultro/commands.py, atrás da trava de confirmação quando persistem algo.
+- as ferramentas só leem. Ações com efeito colateral (timers, tarefas, criar arquivo, comandos) ficam em
+  ultro/commands.py, atrás da trava de confirmação quando persistem ou executam algo.
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ from __future__ import annotations
 import logging
 
 from ultro.tasks import tasks_context
+from ultro.tools.arquivos import arquivos_context
 from ultro.tools.brasil import brasil_context
 from ultro.tools.calc import calc_context
 from ultro.tools.clock import clock_context
@@ -28,6 +29,7 @@ from ultro.tools.quotes import quotes_context
 from ultro.tools.status import status_context
 from ultro.tools.system import system_context
 from ultro.tools.weather import weather_context
+from ultro.tools.web import webfetch_context, websearch_context
 
 log = logging.getLogger("ultro.tools")
 
@@ -36,6 +38,8 @@ TOOLS = (
     ("brasil", brasil_context), ("packages", packages_context), ("status", status_context),
     ("github", github_context), ("gitlocal", gitlocal_context), ("system", system_context),
     ("tasks", tasks_context),
+    # por último: são os blocos maiores (até ~1500 caracteres); com MAX_BLOCKS cheio, os menores têm prioridade
+    ("files", arquivos_context), ("websearch", websearch_context), ("webfetch", webfetch_context),
 )
 MAX_BLOCKS = 3
 MAX_CHARS = 3000

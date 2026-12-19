@@ -17,7 +17,8 @@ from pathlib import Path
 from ultro.audio import asr, tts
 from ultro import config
 from ultro import llm, memory
-from ultro.tools import gitlocal
+from ultro import shell
+from ultro.tools import arquivos, gitlocal
 
 OK, WARN, MISSING = "ok", "aviso", "falta"
 
@@ -51,6 +52,29 @@ def check_git_dirs():
     if not repos:
         return (WARN, "git local", "nenhum repositório nas pastas de ULTRO_GIT_DIRS (padrão: a pasta que contém este projeto)")
     return (OK, "git local", f"{len(repos)} repositório(s) consultável(is) (só leitura)")
+
+
+def check_search(env):
+    if env.get("TAVILY_API_KEY"):
+        return (OK, "busca na internet", "TAVILY_API_KEY definida (a consulta falada vai à Tavily e os resultados ao modelo)")
+    return (WARN, "busca na internet", "sem TAVILY_API_KEY: \"pesquise na internet\" avisa que não está configurada")
+
+
+def check_files_dir(env):
+    raw = env.get("ULTRO_FILES_DIR")
+    if not raw:
+        return (WARN, "pasta de arquivos", "sem ULTRO_FILES_DIR: ler e criar arquivos por voz ficam desligados")
+    folder = Path(raw).expanduser()
+    if not folder.is_dir():
+        return (WARN, "pasta de arquivos", f"{folder} não existe")
+    return (OK, "pasta de arquivos", f"{len(arquivos._candidates(folder))} arquivo(s) legível(is); o conteúdo lido vai ao modelo")
+
+
+def check_shell(path: Path = shell.ALLOW_FILE):
+    count = len(shell.load_allowed(path))
+    if not count:
+        return (OK, "comandos por voz", "nenhum cadastrado (comandos.txt; modelo em comandos.example.txt)")
+    return (OK, "comandos por voz", f"{count} comando(s) cadastrado(s); cada um pede confirmação por voz")
 
 
 def check_files(name: str, files, severity: str, hint: str):
@@ -120,7 +144,7 @@ def run(use_ai: bool = True, use_voice: bool = True, env=None, sherpa_version=No
         results.append(check_api_key(env))
         results.append(check_files("persona", [llm.PERSONA_FILE], MISSING, ""))
         results.append(check_memory())
-        results.extend([check_github(env), check_git_dirs()])
+        results.extend([check_github(env), check_git_dirs(), check_search(env), check_files_dir(env), check_shell()])
     if use_voice:
         voice_files = ([tts.VOICE_DIR / "tokens.txt", tts.VOICE_DIR / "espeak-ng-data",
                         *tts.VOICE_DIR.glob("*.onnx")] if tts.VOICE_DIR.is_dir() else [tts.VOICE_DIR])

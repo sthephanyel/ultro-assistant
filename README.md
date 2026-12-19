@@ -22,11 +22,13 @@ ultro-assistente/
 │   ├── config.py        # leitura do .env
 │   ├── log.py           # log de diagnóstico em logs/ultro.log
 │   ├── memory.py        # memória manual (memory.md) no prompt de sistema
-│   ├── tools/           # ferramentas de LEITURA por gatilho: clima, hora, conta, cotação, git, GitHub... (ver "Ferramentas")
-│   ├── commands.py      # comandos por voz tratados antes da LLM: timers, tarefas, confirmação
+│   ├── tools/           # ferramentas de LEITURA por gatilho: clima, hora, conta, cotação, git, GitHub, busca na internet, páginas, arquivos... (ver "Ferramentas")
+│   ├── commands.py      # comandos por voz tratados antes da LLM: timers, tarefas, criar arquivo, comandos cadastrados, confirmação
 │   ├── gate.py          # trava de confirmação por voz ("sim, pode ir") para ações que gravam algo
 │   ├── timers.py        # timers, lembretes e Pomodoro (em memória)
 │   ├── tasks.py         # tarefas em tasks.md (com confirmação)
+│   ├── filewriter.py    # criar arquivo de texto novo em ULTRO_FILES_DIR (com confirmação, nunca sobrescreve)
+│   ├── shell.py         # rodar só os comandos de comandos.txt (com confirmação, sem shell)
 │   ├── ptnum.py         # "vinte e cinco" <-> 25, e números por extenso para a voz
 │   ├── overlay/         # barra de estado no topo da tela (--barra): cliente, medidor de áudio e janela Qt
 │   ├── files.py         # escrita atômica; common.py: fuso e sanitize
@@ -41,6 +43,8 @@ ultro-assistente/
 ├── memory.example.md    # modelo da memória (versionado)
 ├── memory.md            # seus fatos pessoais (fora do git)
 ├── tasks.md             # suas tarefas (fora do git)
+├── comandos.example.txt # modelo da lista de comandos por voz (versionado)
+├── comandos.txt         # os comandos que você libera (fora do git)
 └── logs/                # ultro.log (fora do git)
 ```
 
@@ -147,11 +151,16 @@ O Ultro não navega nem executa nada por conta própria: **o modelo nunca chama 
 | Versão de pacotes | "qual a última versão do fast api?" | PyPI e npm |
 | CEP, CNPJ, feriados | "qual o CEP zero um zero zero...", "qual o próximo feriado?" | BrasilAPI |
 | Tarefas (leitura) | "quais são as minhas tarefas?" | `tasks.md` |
+| Busca na internet | "pesquise na internet a previsão do dólar", "pesquise sobre o lançamento do Python" | Tavily (`TAVILY_API_KEY`) |
+| Página de um resultado | "abra o resultado dois", "leia o primeiro resultado" | só URLs da última busca (10 min) |
+| Arquivos de texto | "quais arquivos eu tenho?", "leia o arquivo notas ponto md" | só a pasta `ULTRO_FILES_DIR` |
 
 **Comandos por voz** (`ultro/commands.py`; a fala NÃO vai à LLM, o código executa e fala o resultado):
 
 - **Timers, lembretes e Pomodoro:** "faça um timer de cinco minutos", "me lembra em dez minutos de tirar o pão do forno", "inicie um pomodoro", "quanto falta no timer?", "cancele os timers". O aviso é falado quando o timer vence, mas só com o Ultro livre e sem você falando.
 - **Tarefas:** "anote a tarefa comprar pão", "conclua a tarefa dois", "feche essa tarefa" (se só há uma aberta) ou "concluir a tarefa comprar pão" (pelo texto). Com várias abertas e sem dizer qual, o Ultro pergunta o número em vez de adivinhar. Gravam em `tasks.md`, **atrás da trava de confirmação**.
+- **Criar arquivo:** "crie o arquivo ideias de viagem com o texto comprar passagens" cria `ideias-de-viagem.md` em `ULTRO_FILES_DIR`, **atrás da trava**. Só cria: nunca sobrescreve, apaga nem edita (esses pedidos recebem recusa local).
+- **Comandos cadastrados:** "rode os testes" / "execute o comando testes" roda **só** o que você escreveu em `comandos.txt` (`nome falado = programa arg1 arg2`; modelo em `comandos.example.txt`), **atrás da trava**.
 
 ### O Ultro conhece as próprias capacidades
 
@@ -173,7 +182,10 @@ Por quê: antes o modelo só conhecia o conceito de "bloco de dados" e a persona
 - **GitHub:** só GET em endereços fixos, com `GITHUB_TOKEN` de **leitura**. O repositório do CI vem do `origin` de repositórios locais, não de um nome dito na fala. Sem token, avisa em vez de chutar. A chave nunca vai para o log.
 - **CNPJ:** só dados cadastrais da empresa. Sócios e CPFs parciais que a API devolve nunca são lidos nem enviados ao modelo.
 - **Calculadora:** avalia só números e `+ - * / % **`, parênteses e `sqrt`, por análise da árvore (sem `eval`); expoente até 100 e resultado até 10^15.
-- **Limites gerais:** no máximo três blocos e três mil caracteres de dados por fala; cada consulta de internet tem prazo de quatro segundos; uma ferramenta que falha não derruba as outras nem a resposta.
+- **Busca e páginas (`ultro/tools/web.py`).** A busca usa a Tavily (`POST /search`, `basic` = 1 crédito, três resultados, `country: brazil`, sem `include_answer` para não somar latência). A **consulta** falada vai à Tavily e os resultados ao OpenRouter, só quando você pede "pesquise…" (o gatilho exige "internet/web/online/google" ou "pesquise sobre"; "pesquise o clima" segue para o clima, e frases com "tarefa" não disparam busca). Chave ausente, 401, 429, 432/433 (limite do plano) e falha de rede viram frase falável, sem inventar resultado. A leitura de página só abre URL **da última busca** (o texto da internet nunca escolhe a página): só `http/https` nas portas 80/443, o nome é resolvido e **todo** endereço tem de ser público (nada de localhost, rede local, `169.254.169.254`), conferido de novo a cada redirecionamento, só `text/html`/`text/plain`, no máximo 500 KB, 1500 caracteres ao modelo, sem scripts, estilos nem navegação (usa `<main>`/`<article>` quando existe). **Risco residual:** DNS rebinding (o DNS pode mudar entre a checagem e a conexão); o atacante teria de controlar um resultado de busca. **Limite de qualidade:** em páginas sem `<main>`/`<article>` o começo do texto pode ser menu e aviso do site; o modelo é instruído a dizer quando a página não ajudou.
+- **Arquivos (`ultro/tools/arquivos.py`, `ultro/filewriter.py`).** Desligados sem `ULTRO_FILES_DIR`. Só dentro da pasta (o caminho real, depois de resolver links, tem de ficar sob ela: link para fora não vale), nunca ocultos (`.env`, `.ssh`), chaves (`.pem`, `.key`, `id_*`) nem nomes com senha/segredo/token/credencial; só extensões de texto, até 200 KB, 1500 caracteres ao modelo. **O conteúdo lido vai ao OpenRouter:** não aponte a pasta para onde há segredo. A criação só faz arquivo novo (`.md` ou `.txt`, nome reduzido a letras, números e hífen, sempre dentro da pasta), relê a existência no "sim" e grava de forma atômica com permissão 600.
+- **Comandos (`ultro/shell.py`).** O ponto mais perigoso do Ultro, então o mais restrito: só roda linhas de `comandos.txt`, que só você edita; a fala escolhe o nome, nunca o comando nem argumentos; sem shell (`;`, `&&`, pipe e variável não têm efeito); sempre com a trava; pasta fixa (a do projeto); ambiente reduzido a `PATH`, `HOME` e `LANG` (sem as suas chaves); 60 s, depois o grupo de processos é encerrado; só "terminou sem erro/falhou com código X" e a última linha da saída são falados.
+- **Limites gerais:** no máximo três blocos e três mil caracteres de dados por fala (busca, páginas e arquivos ficam por último na lista e têm blocos de até ~1500 caracteres); cada consulta de internet tem prazo de quatro segundos (seis na busca e na leitura de página); uma ferramenta que falha não derruba as outras nem a resposta.
 - **Privacidade:** o que cada ferramenta consulta (cidade, moeda, versão) vai à API dela, nunca a fala inteira. O resultado, inclusive nomes de contêineres, commits e títulos de PR, vai ao OpenRouter junto com a sua fala, **só quando você pergunta aquilo**. Dados de trabalho (PRs e commits de repositórios da empresa) seguem a política da empresa.
 
 **Para somar uma ferramenta de leitura:** crie `ultro/tools/<nome>.py` com `xxx_context(texto) -> str` (vazio quando a fala não é com ela) e inclua em `TOOLS`, em `ultro/tools/__init__.py`. Se ela gravar algo, não é ferramenta de leitura: entra em `commands.py` com `gate.propose(...)`.
@@ -181,9 +193,10 @@ Por quê: antes o modelo só conhecia o conceito de "bloco de dados" e a persona
 **Não implementadas (e por quê):**
 - **Agenda e e-mail (Google):** exigem OAuth com credenciais suas, e título de evento e e-mail são a maior superfície de injeção de prompt. Falta decidir entre OAuth e o link privado ICS da agenda (sem OAuth, mas eventos recorrentes exigem cuidado para não dar resposta errada).
 - **Status do OpenRouter:** a página de status dele nega acesso automatizado (HTTP 403).
-- **Memória por voz ("lembre que…") e rodar testes/comandos:** a trava de confirmação já existe e resolveria a primeira, mas ficou combinado não implementar agora. Executar comandos é ação de alto risco e não deve ser feita só com "sim" falado.
+- **Memória por voz ("lembre que…"):** a trava de confirmação já existe e resolveria, mas ficou combinado não implementar agora.
+- **Shell livre e navegador:** só rodam comandos cadastrados; um comando montado pela fala ou pelo modelo seria ação de alto risco com um "sim" falado como única barreira. O modelo escolher ferramentas (tool calling) é uma decisão de arquitetura em aberto: hoje cada ferramenta tem gatilho local, então um pedido sem frase cadastrada cai na LLM, que só conversa.
 
-**Ainda não validado:** as frases faladas com microfone real. O loop foi validado de ponta a ponta com voz sintética e backend falso (sem rede): timer criado e disparado, tarefa gravada só após o "sim, pode ir", e leitura de tarefas chegando à LLM como dado. GitHub só foi testado com respostas falsas (sem token real); as demais APIs foram conferidas ao vivo.
+**Ainda não validado:** a chamada real à Tavily (depende da sua `TAVILY_API_KEY`; o formato foi conferido na documentação da API e os testes usam respostas falsas), o plano gratuito da Tavily (a informação de 1.000 créditos por mês e sem cartão veio só de comparativos de terceiros; confira na página de preços deles), e as frases faladas com microfone real. O loop foi validado de ponta a ponta com voz sintética e backend falso (sem rede): timer criado e disparado, tarefa gravada só após o "sim, pode ir", e leitura de tarefas chegando à LLM como dado. GitHub só foi testado com respostas falsas (sem token real); as demais APIs foram conferidas ao vivo.
 
 ## Travou esperando a resposta?
 
@@ -236,6 +249,8 @@ O objetivo é validar de fora para dentro, isolando cada peça, para saber qual 
 **Janela deslizante de 20 mensagens (~10 trocas)**, sempre começando por fala do usuário. Se a chamada falha ou vem vazia, o turno é descartado para manter a alternância usuário/assistente válida. Resumo rolante ficou de fora: resumo pode alucinar e virar "verdade".
 
 **Voz frase a frase.** Uma thread sintetiza a frase N+1 enquanto outra toca a N. Frases com menos de 12 caracteres são juntadas à seguinte. Falha de voz vira aviso e o texto continua. O Piper *faber* foi escolhido em teste de escuta; o Kokoro foi descartado por RTF ~2,2 em CPU (mais lento que o tempo real). A persona manda escrever números e siglas **por extenso**, porque o TTS erra dígitos, e `clean_for_speech` desfaz frase inteira em CAIXA ALTA (modelos gratuitos faziam isso).
+
+**Tavily como provedor de busca.** Pesquisado em dezembro de 2026: a Brave Search API deixou de ter plano gratuito (créditos mensais de US$ 5 e cartão obrigatório, segundo vários comparativos; a página oficial de preços não abriu na leitura), o Serper dá um crédito único, o SearXNG exige hospedar. A Tavily tem JSON simples, trechos já prontos para modelos, `basic` custa 1 crédito e aceita cadastro sem cartão (segundo terceiros). Para trocar, só `web.py` muda (`SEARCH_URL`, corpo e leitura de `results`). A leitura de página é local (e não a `/extract` da Tavily) para não gastar créditos nem enviar a URL a mais um serviço; o custo é a defesa contra SSRF acima.
 
 **Prompt caching não é usado.** A persona é curta, abaixo do mínimo cacheável; reavaliar se o prompt crescer.
 

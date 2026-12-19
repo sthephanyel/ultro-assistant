@@ -1,3 +1,4 @@
+import os
 import tempfile
 import unittest
 import urllib.request
@@ -10,6 +11,9 @@ from ultro.commands import Commands
 from ultro.timers import Timers
 from ultro.gate import Gate
 from ultro.tasks import Tasks
+from ultro.tools import web
+
+COMMANDS = {"timers", "filewrite", "shell"}  # capacidades tratadas por ultro/commands.py, não por TOOLS
 
 
 def _offline(*args, **kwargs):
@@ -18,18 +22,22 @@ def _offline(*args, **kwargs):
 
 class AbilitiesTest(unittest.TestCase):
     def test_every_tool_has_an_ability_and_vice_versa(self):
-        names = {name for name, _ in tools.TOOLS} | {"timers"}
+        names = {name for name, _ in tools.TOOLS} | COMMANDS
         self.assertEqual(names, set(ABILITIES))
 
     def test_every_example_triggers_its_own_capability(self):
         """A frase ensinada ao usuário (e ao modelo) tem de acionar mesmo a capacidade."""
         by_name = dict(tools.TOOLS)
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(urllib.request, "urlopen", _offline):
+        web.reset()
+        self.addCleanup(web.reset)
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(urllib.request, "urlopen", _offline), \
+                mock.patch.dict(os.environ):
+            os.environ.pop("TAVILY_API_KEY", None)  # nunca gastar a cota da busca num teste
             commands = Commands(Gate(), Timers(), Tasks(Gate(), Path(tmp) / "tasks.md"))
             for key, (_, examples) in ABILITIES.items():
                 for phrase in examples:
                     with self.subTest(key=key, phrase=phrase):
-                        if key == "timers" or "anote" in phrase:
+                        if key in COMMANDS or "anote" in phrase:
                             self.assertIsNotNone(commands.handle(phrase))
                         else:
                             self.assertTrue(by_name[key](phrase), "a ferramenta não reconheceu a frase")

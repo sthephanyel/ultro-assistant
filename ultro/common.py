@@ -6,8 +6,10 @@ Fica fora do pacote `ultro.tools` de propósito: importar qualquer submódulo de
 
 from __future__ import annotations
 
+import os
 import re
 from datetime import timedelta, timezone
+from pathlib import Path
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 try:
@@ -29,3 +31,9 @@ def sanitize(text, limit: int = 80) -> str:
     """
     clean = re.sub(r"\s+", " ", _CONTROL.sub(" ", str(text or ""))).strip()
     return clean if len(clean) <= limit else clean[: limit - 1] + "…"
+
+
+def files_dir() -> Path | None:
+    """Pasta de arquivos do usuário (ULTRO_FILES_DIR). Sem ela, ler e criar arquivos ficam desligados."""
+    raw = os.environ.get("ULTRO_FILES_DIR")
+    return Path(raw).expanduser() if raw else None

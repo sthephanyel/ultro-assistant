@@ -18,6 +18,18 @@ def get_json(url: str, urlopen=urllib.request.urlopen, headers: dict | None = No
         return json.loads(response.read(MAX_BYTES))
 
 
+def post_json(url: str, body: dict, urlopen=urllib.request.urlopen, headers: dict | None = None, timeout: float = TIMEOUT):
+    request = urllib.request.Request(
+        url,
+        data=json.dumps(body).encode("utf-8"),
+        method="POST",
+        headers={"User-Agent": "ultro-assistente/1.0", "Accept": "application/json",
+                 "Content-Type": "application/json", **(headers or {})},
+    )
+    with urlopen(request, timeout=timeout) as response:
+        return json.loads(response.read(MAX_BYTES))
+
+
 def unavailable(what: str) -> str:
     return (
         f"[A consulta de {what} FALHOU agora. Diga que não conseguiu consultar "

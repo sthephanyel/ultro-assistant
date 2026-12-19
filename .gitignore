@@ -22,3 +22,6 @@ logs/
 
 # Tarefas pessoais
 tasks.md
+
+# Comandos que o Ultro pode executar por voz (lista pessoal; o modelo versionado é comandos.example.txt)
+comandos.txt
