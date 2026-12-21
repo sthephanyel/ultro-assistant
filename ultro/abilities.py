@@ -16,7 +16,7 @@ import re
 
 from ultro.ptnum import plain
 
-# chave (nome em TOOLS ou "timers") -> (o que faz, frases de exemplo, escritas como se fala)
+# chave (nome em TOOLS, "timers", "filewrite" ou "shell") -> (o que faz, frases de exemplo, escritas como se fala)
 ABILITIES: dict[str, tuple[str, tuple[str, ...]]] = {
     "clock": ("dizer hora, data, dia da semana e contar dias", ("que horas são?", "quantos dias faltam para o Natal?")),
     "calc": ("fazer contas, porcentagens, conversões de unidade e de base", ("quanto é quinze por cento de duzentos?",)),
@@ -30,11 +30,19 @@ ABILITIES: dict[str, tuple[str, tuple[str, ...]]] = {
     "system": ("dizer o estado do computador: memória, processador, disco, bateria e Docker", ("como está o computador?",)),
     "tasks": ("ler a lista de tarefas, anotar uma tarefa e concluir uma pelo número, com confirmação por voz",
               ("quais são as minhas tarefas?", "anote a tarefa comprar pão")),
+    "websearch": ("pesquisar na internet e ler os principais resultados (a consulta vai à Tavily)",
+                  ("pesquise na internet a previsão do dólar para amanhã", "pesquise sobre o lançamento do Python")),
+    "webfetch": ("abrir e resumir uma página dos resultados da última busca", ("abra o resultado dois", "leia o primeiro resultado")),
+    "files": ("listar e ler arquivos de texto da sua pasta de arquivos", ("quais arquivos eu tenho?", "leia o arquivo notas")),
+    "filewrite": ("criar um arquivo de texto novo na sua pasta de arquivos, com confirmação por voz",
+                  ("crie o arquivo ideias com o texto comprar um domínio",)),
+    "shell": ("rodar um comando que você cadastrou no arquivo comandos.txt, com confirmação por voz", ("rode o comando testes",)),
     "timers": ("criar timers, lembretes e Pomodoro, listar e cancelar",
                ("faça um timer de cinco minutos", "me avise daqui a dez minutos para tomar água", "inicie um Pomodoro")),
 }
 
-LIMITS = "Ele não executa ações no computador, não navega na internet e não altera nada sem sua confirmação."
+LIMITS = ("Ele só executa o que está nesta lista, nunca apaga nem edita arquivos, e não altera nada sem sua confirmação. "
+          "A internet só pela busca e pelas páginas dos resultados.")
 
 _HELP = re.compile(
     r"o que (voce )?(sabe|consegue|pode|faz)( fazer)?\b|o que voce faz|para que voce serve|"
@@ -67,6 +75,8 @@ def help_reply() -> str:
         "Consulto cotação, CEP, CNPJ, feriados, versão de pacotes e se o GitHub caiu. "
         "Mostro pull requests e issues, os commits e o status dos seus repositórios, e o estado do computador. "
         "Guardo suas tarefas e crio timers, lembretes e Pomodoro. "
+        "Pesquiso na internet e abro as páginas dos resultados. Leio arquivos de texto da sua pasta e crio arquivos novos. "
+        "Rodo os comandos que você cadastrou. "
         "Basta pedir naturalmente, por exemplo: faça um timer de cinco minutos. "
-        "Não executo ações no computador, e só anoto algo depois da sua confirmação."
+        "Só executo o que está nessa lista, nunca apago nem edito arquivos, e só anoto, crio ou rodo algo depois da sua confirmação."
     )

@@ -1,0 +1,5 @@
+# Copie para comandos.txt (que NÃO vai para o git): cp comandos.example.txt comandos.txt
+# Cada linha: nome falado = programa argumento1 argumento2
+# O Ultro só executa o que está aqui, depois da sua confirmação por voz. Diga: "rode os testes".
+# Sem shell: ';', '&&', pipes e variáveis não funcionam. Caminho com '/' é relativo à pasta do projeto.
+testes = .venv/bin/python -m unittest

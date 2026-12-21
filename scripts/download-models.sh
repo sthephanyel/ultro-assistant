@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Baixa os modelos do sherpa-onnx, CONFERE o sha256 e extrai em models/.
-# Uso: ./scripts/download-models.sh [asr|voz|todos]   (padrão: todos)
+# Uso: ./scripts/download-models.sh [asr|voz|voz-id|todos]   (padrão: todos = asr + voz)
+# `voz-id` (opcional, 26 MB) é o modelo que reconhece QUEM fala, para o Voice ID (ver README); não entra em `todos`.
 # Modelo já extraído é mantido; arquivo com checksum errado é descartado.
 #
 # Para trocar de modelo/versão: atualize nome, tag e sha256 abaixo (o sha256 vem do
@@ -18,6 +19,33 @@ asr_sha256=adbdd5e9fef87300c37cebfcfc4f1ebe56845c860c8a760af0a1dd65ce9beed3
 voice_name=vits-piper-pt_BR-faber-medium-int8
 voice_tag=tts-models
 voice_sha256=dbc8b1d7d729fd417ea78a350ed35696c928770ac93513d3f507bd4e88eee3fd
+
+# Voice ID: um único .onnx (sem tar). A tag da release tem mesmo o erro de digitação "recongition", como no upstream.
+speaker_file=wespeaker_en_voxceleb_resnet34.onnx
+speaker_tag=speaker-recongition-models
+speaker_sha256=6928c40c3b5c695352998c261cb6f2250c4e52a991e324c0f63c2e10fe7c31f8
+
+download_file() { # arquivo tag sha256
+    local name=$1 tag=$2 sha=$3
+    local file="$dest/$name"
+
+    if [[ -f $file ]] && echo "$sha  $file" | sha256sum -c --quiet - 2>/dev/null; then
+        echo "ok (já existe): $file"
+        return
+    fi
+
+    mkdir -p -- "$dest"
+    echo "Baixando $name ..."
+    curl -fL --retry 3 --progress-bar -o "$file.part" "$base/$tag/$name"
+    echo "Conferindo sha256 ..."
+    if ! echo "$sha  $file.part" | sha256sum -c --quiet -; then
+        rm -f -- "$file.part"
+        echo "ERRO: sha256 de $name não confere; arquivo descartado." >&2
+        exit 1
+    fi
+    mv -- "$file.part" "$file"
+    echo "ok: $file"
+}
 
 download() { # nome tag sha256
     local name=$1 tag=$2 sha=$3
@@ -50,7 +78,8 @@ download() { # nome tag sha256
 case ${1:-todos} in
     asr)   download "$asr_name" "$asr_tag" "$asr_sha256" ;;
     voz)   download "$voice_name" "$voice_tag" "$voice_sha256" ;;
+    voz-id) download_file "$speaker_file" "$speaker_tag" "$speaker_sha256" ;;
     todos) download "$asr_name" "$asr_tag" "$asr_sha256"
            download "$voice_name" "$voice_tag" "$voice_sha256" ;;
-    *) echo "Uso: $0 [asr|voz|todos]" >&2; exit 2 ;;
+    *) echo "Uso: $0 [asr|voz|voz-id|todos]" >&2; exit 2 ;;
 esac
