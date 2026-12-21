@@ -31,8 +31,8 @@ class Commands:
         self.files = files or FileWriter(self.gate)
         self.shell = shell or Shell(self.gate)
 
-    def handle(self, text: str) -> str | None:
-        reply = self.gate.answer(text)  # com confirmação pendente, a fala só pode ser sim ou não
+    def handle(self, text: str, audio=None) -> str | None:
+        reply = self.gate.answer(text, audio)  # com confirmação pendente, a fala só pode ser sim ou não
         if reply is not None:
             return reply
         if is_help(text):

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import logging
 
+from ultro.redact import redact
 from ultro.tasks import tasks_context
 from ultro.tools.arquivos import arquivos_context
 from ultro.tools.brasil import brasil_context
@@ -41,6 +42,9 @@ TOOLS = (
     # por último: são os blocos maiores (até ~1500 caracteres); com MAX_BLOCKS cheio, os menores têm prioridade
     ("files", arquivos_context), ("websearch", websearch_context), ("webfetch", webfetch_context),
 )
+# Blocos com conteúdo de fora ou do seu disco passam por redact() antes de ir ao modelo. Ficam de fora: calc (um resultado de
+# 16 dígitos passaria no Luhn por acaso), brasil (o CNPJ é o que você pediu) e as consultas de número, clima e hora.
+REDACTED = frozenset({"websearch", "webfetch", "files", "github", "gitlocal", "system", "tasks"})
 MAX_BLOCKS = 3
 MAX_CHARS = 3000
 
@@ -56,7 +60,7 @@ def context_for(text: str, tools=TOOLS) -> str:
             continue
         if block:
             log.info("ferramenta acionada: %s", name)
-            blocks.append(block)
+            blocks.append(redact(block) if name in REDACTED else block)
         if len(blocks) >= MAX_BLOCKS:
             break
     joined = "\n\n".join(blocks)

@@ -25,3 +25,6 @@ tasks.md
 
 # Comandos que o Ultro pode executar por voz (lista pessoal; o modelo versionado é comandos.example.txt)
 comandos.txt
+
+# Voice ID: cadastro da sua voz (DADO BIOMÉTRICO, só neste computador)
+voiceid.json

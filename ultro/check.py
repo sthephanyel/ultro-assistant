@@ -17,7 +17,7 @@ from pathlib import Path
 from ultro.audio import asr, tts
 from ultro import config
 from ultro import llm, memory
-from ultro import shell
+from ultro import shell, voiceid
 from ultro.tools import arquivos, gitlocal
 
 OK, WARN, MISSING = "ok", "aviso", "falta"
@@ -75,6 +75,16 @@ def check_shell(path: Path = shell.ALLOW_FILE):
     if not count:
         return (OK, "comandos por voz", "nenhum cadastrado (comandos.txt; modelo em comandos.example.txt)")
     return (OK, "comandos por voz", f"{count} comando(s) cadastrado(s); cada um pede confirmação por voz")
+
+
+def check_voice_id(profile: Path = voiceid.PROFILE, model: Path = voiceid.MODEL):
+    """Opcional. Cadastrado sem o modelo = TODA confirmação é recusada (falha fechada), então isso bloqueia."""
+    if not Path(profile).is_file():
+        return (OK, "Voice ID", "não cadastrado (opcional; só a sua voz confirmaria ações): python -m ultro.voiceid enroll")
+    if not Path(model).is_file():
+        return (MISSING, "Voice ID", f"voz cadastrada, mas falta o modelo {Path(model).name}: toda confirmação seria recusada. "
+                "Rode ./scripts/download-models.sh voz-id (ou apague o cadastro: python -m ultro.voiceid forget)")
+    return (OK, "Voice ID", f"voz cadastrada, limiar {voiceid.VoiceID(profile=profile).threshold:.2f} (não calibrado: python -m ultro.voiceid test)")
 
 
 def check_files(name: str, files, severity: str, hint: str):
@@ -144,7 +154,7 @@ def run(use_ai: bool = True, use_voice: bool = True, env=None, sherpa_version=No
         results.append(check_api_key(env))
         results.append(check_files("persona", [llm.PERSONA_FILE], MISSING, ""))
         results.append(check_memory())
-        results.extend([check_github(env), check_git_dirs(), check_search(env), check_files_dir(env), check_shell()])
+        results.extend([check_github(env), check_git_dirs(), check_search(env), check_files_dir(env), check_shell(), check_voice_id()])
     if use_voice:
         voice_files = ([tts.VOICE_DIR / "tokens.txt", tts.VOICE_DIR / "espeak-ng-data",
                         *tts.VOICE_DIR.glob("*.onnx")] if tts.VOICE_DIR.is_dir() else [tts.VOICE_DIR])

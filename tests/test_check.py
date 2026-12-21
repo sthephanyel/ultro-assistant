@@ -92,9 +92,24 @@ class NewToolsCheckTest(unittest.TestCase):
             path.write_text("testes = python3 -m unittest\n")
             self.assertIn("1 comando", check.check_shell(path)[2])
 
+    def test_voice_id(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            profile, model = Path(tmp) / "voiceid.json", Path(tmp) / "modelo.onnx"
+            self.assertEqual(check.check_voice_id(profile, model)[0], check.OK)
+            self.assertIn("opcional", check.check_voice_id(profile, model)[2])
+            profile.write_text('{"embedding": [0.1, 0.2], "threshold": 0.45}')
+            status, _, detail = check.check_voice_id(profile, model)
+            self.assertEqual(status, check.MISSING, "cadastro sem modelo recusaria toda confirmação")
+            self.assertIn("forget", detail)
+            model.write_bytes(b"x")
+            status, _, detail = check.check_voice_id(profile, model)
+            self.assertEqual(status, check.OK)
+            self.assertIn("0.45", detail)
+            self.assertNotIn("0.1", detail.replace("0.45", ""), "o embedding nunca é impresso")
+
     def test_report_lists_the_new_checks_without_the_key(self):
         _, out = run_check({"OPENROUTER_API_KEY": "k", "TAVILY_API_KEY": "tvly-segredo"}, use_voice=False)
-        for name in ("busca na internet", "pasta de arquivos", "comandos por voz"):
+        for name in ("busca na internet", "pasta de arquivos", "comandos por voz", "Voice ID"):
             self.assertIn(name, out)
         self.assertNotIn("tvly-segredo", out)
 

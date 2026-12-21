@@ -12,6 +12,7 @@ Uso (da raiz do projeto, com o ambiente virtual ativo):
 from __future__ import annotations
 
 import argparse
+import collections
 import logging
 import sys
 import threading
@@ -31,6 +32,8 @@ from ultro import log as ultro_log  # noqa: E402
 from ultro import tools  # noqa: E402
 from ultro import overlay  # noqa: E402
 from ultro.commands import Commands  # noqa: E402
+from ultro import voiceid  # noqa: E402
+from ultro.wake import WakeWord  # noqa: E402
 from ultro.overlay.levels import level_of  # noqa: E402
 from ultro.llm import Chat, LLMError, OpenRouter, load_system  # noqa: E402
 
@@ -112,6 +115,18 @@ def speak_reply(chat: Chat | None, voice: Voice | None, text: str, state: str = 
     print("\n")
 
 
+def enable_voice_id(commands: Commands) -> voiceid.VoiceID | None:
+    """Liga o Voice ID na trava de confirmação se a voz foi cadastrada (python -m ultro.voiceid enroll)."""
+    vid = voiceid.VoiceID()
+    if not vid.enrolled:
+        return None
+    commands.gate.speaker_check = vid.check
+    print(f"Voice ID ligado: só a sua voz confirma ações (limiar {vid.threshold:.2f}).")
+    if not voiceid.MODEL.is_file():
+        print("[aviso] Modelo de voz ausente: toda confirmação será recusada. Rode ./scripts/download-models.sh voz-id", file=sys.stderr)
+    return vid
+
+
 def run(use_ai: bool, use_voice: bool, use_bar: bool = False) -> None:
     global bar
     log_path = ultro_log.setup()
@@ -123,6 +138,11 @@ def run(use_ai: bool, use_voice: bool, use_bar: bool = False) -> None:
 
     chat = Chat(OpenRouter(), load_system(), context_for=tools.context_for) if use_ai else None
     commands = Commands() if use_ai else None  # timers, tarefas e confirmações: tratados antes da LLM
+    if commands:
+        enable_voice_id(commands)
+    wake = WakeWord.from_env() if chat else None  # ULTRO_WAKE_WORD: sem o nome, a frase é descartada aqui, sem ir à LLM
+    if wake:
+        print(f"Palavra de ativação ligada: diga {wake.primary} antes do pedido (apelidos: {', '.join(wake.aliases)}).")
     if use_bar:
         bar = open_bar()
     voice = load_voice(bar.level) if use_ai and use_voice else None
@@ -141,6 +161,8 @@ def run(use_ai: bool, use_voice: bool, use_bar: bool = False) -> None:
             print(f"\n[erro] {type(exc).__name__}: {exc}", file=sys.stderr)
         finally:
             log.info("resposta encerrada após %.1f s (microfone liberado)", time.monotonic() - started)
+            if wake:
+                wake.reply_finished()  # abre a janela em que não precisa chamar o Ultro de novo
             busy.clear()
 
     def start_reply(chat_: Chat | None, text: str, state: str = "speaking") -> None:
@@ -158,6 +180,8 @@ def run(use_ai: bool, use_voice: bool, use_bar: bool = False) -> None:
 
     last_partial = ""
     was_busy = False
+    # áudio da frase em curso (até ~20 s): o Voice ID compara o "sim" com a sua voz. Zera junto com o reconhecedor.
+    utterance: collections.deque = collections.deque(maxlen=voiceid.MAX_SECONDS * 10)
     bar_mode = None  # estado de repouso já enviado à barra (None = reenviar)
 
     try:
@@ -181,10 +205,13 @@ def run(use_ai: bool, use_voice: bool, use_bar: bool = False) -> None:
                     continue
                 if was_busy:  # resposta terminou: recomeça o reconhecimento do zero
                     recognizer.reset(stream)
+                    utterance.clear()
                     last_partial, was_busy = "", False
                     show_listening()
 
-                stream.accept_waveform(asr.SAMPLE_RATE, np.asarray(audio, dtype=np.float32).reshape(-1))
+                block = np.asarray(audio, dtype=np.float32).reshape(-1)
+                utterance.append(block.copy())
+                stream.accept_waveform(asr.SAMPLE_RATE, block)
                 while recognizer.is_ready(stream):
                     recognizer.decode_stream(stream)
 
@@ -199,15 +226,26 @@ def run(use_ai: bool, use_voice: bool, use_bar: bool = False) -> None:
                     if text:
                         print(f"Final: {text}\n")
                     recognizer.reset(stream)
+                    heard = np.concatenate(utterance) if utterance else None
+                    utterance.clear()
                     last_partial = ""
-                    if text and chat:
+                    request = text
+                    if request and chat and wake:
+                        request = wake.accept(request, pending=commands.gate.live())
+                        if request is None:
+                            print("(ignorado: não chamou o Ultro)\n")
+                            log.info("frase descartada: sem a palavra de ativação")
+                        elif not request:  # só o nome
+                            start_reply(None, "Estou ouvindo.")
+                            request = None
+                    if request and chat:
                         # comando local (timer, tarefa, confirmação) ou conversa com a LLM
-                        spoken = commands.handle(text)
+                        spoken = commands.handle(request, heard)
                         if spoken is not None:
                             start_reply(None, spoken)
                         else:
-                            start_reply(chat, text)
-                    elif text:  # sem IA: já pode ouvir a próxima frase
+                            start_reply(chat, request)
+                    elif text and not chat:  # sem IA: já pode ouvir a próxima frase
                         show_listening()
     except KeyboardInterrupt:
         print("\n\nEncerrando...")

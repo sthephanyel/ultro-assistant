@@ -1,7 +1,10 @@
 """Busca na internet e leitura de página: sem rede (urlopen e abertura de página falsos)."""
 
+import http.server
 import json
 import os
+import socket
+import threading
 import urllib.error
 import unittest
 import urllib.request
@@ -230,6 +233,79 @@ class SafetyTest(unittest.TestCase):
         text = web.page_text("text/html", b"<nav>Menu</nav><main>curto</main><p>resto da pagina</p>")
         self.assertIn("resto da pagina", text)
         self.assertNotIn("Menu", text)
+
+    def test_connection_goes_to_the_address_that_was_validated_not_to_a_second_lookup(self):
+        """DNS rebinding: o 1º DNS diz público e o 2º diz privado. A conexão tem de usar só a 1ª resposta."""
+        answers = [[(2, 1, 6, "", ("93.184.216.34", 80))], [(2, 1, 6, "", ("127.0.0.1", 80))]]
+        calls = []
+
+        def rebinding(host, port):
+            calls.append(host)
+            return answers[len(calls) - 1]
+
+        class FakeSocket:
+            connected_to = []
+
+            def __init__(self, *args):
+                pass
+
+            def settimeout(self, timeout):
+                pass
+
+            def connect(self, address):
+                FakeSocket.connected_to.append(address)
+
+            def close(self):
+                pass
+
+        with mock.patch.object(web.socket, "socket", FakeSocket):
+            web._connect_public("exemplo.test", 80, 5, rebinding)
+        self.assertEqual(calls, ["exemplo.test"], "o nome só pode ser resolvido uma vez")
+        self.assertEqual(FakeSocket.connected_to, [("93.184.216.34", 80)])
+
+    def test_private_answer_never_opens_a_socket(self):
+        opened = []
+        with mock.patch.object(web.socket, "socket", lambda *a: opened.append(a)):
+            for address in ("127.0.0.1", "10.1.2.3", "169.254.169.254"):
+                with self.subTest(address=address), self.assertRaises(ValueError):
+                    web._connect_public("x.test", 80, 5, lambda h, p, a=address: [(2, 1, 6, "", (a, 80))])
+        self.assertEqual(opened, [])
+
+    def test_real_request_pins_the_ip_keeps_the_host_name_and_ignores_proxies(self):
+        seen = {}
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                seen["host"] = self.headers["Host"]
+                body = b"<p>ola do servidor local</p>"
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        port = server.server_address[1]
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        lookups = []
+
+        def resolver(host, p):
+            lookups.append(host)
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", port))]
+
+        env = {"http_proxy": "http://127.0.0.1:9", "HTTP_PROXY": "http://127.0.0.1:9"}
+        with mock.patch.object(web, "_is_public", lambda address: True), mock.patch.object(web, "ALLOWED_PORTS", (None, 80, 443, port)), \
+                mock.patch.dict(os.environ, env):
+            content_type, raw = web._open_url(f"http://nome-falso.test:{port}/pagina", resolver)
+        self.assertIn(b"ola do servidor local", raw)
+        self.assertEqual(seen["host"], f"nome-falso.test:{port}", "o nome continua no cabeçalho Host")
+        self.assertTrue(set(lookups) == {"nome-falso.test"})
 
     def test_only_text_pages(self):
         with self.assertRaises(ValueError):

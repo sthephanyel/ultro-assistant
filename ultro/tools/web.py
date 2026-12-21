@@ -6,19 +6,22 @@
   da última busca: o usuário nunca dita uma URL, e um texto da internet nunca dispara a leitura de outra página.
 
 A consulta e o conteúdo vão para o modelo (OpenRouter); a consulta vai também para a Tavily.
-Defesas da leitura de página (SSRF): só http/https nas portas 80 e 443; o nome é resolvido e TODO endereço tem de ser
-público (nada de localhost, rede local ou metadados de nuvem), de novo a cada redirecionamento; só text/html e
-text/plain; no máximo MAX_PAGE_BYTES lidos; scripts e estilos descartados. Risco residual: entre a checagem e a conexão
-o DNS pode mudar (DNS rebinding); a URL só vem da busca, então o atacante precisaria controlar um resultado.
+Defesas da leitura de página (SSRF): só http/https nas portas 80 e 443; o nome é resolvido UMA vez, dentro da própria
+conexão, e TODO endereço tem de ser público (nada de localhost, rede local, metadados de nuvem); o socket conecta ao
+endereço validado (no HTTPS o certificado e o SNI seguem o nome), então o DNS não pode mudar entre a checagem e o uso
+(DNS rebinding); o mesmo vale a cada redirecionamento; proxies do ambiente são ignorados (um proxy resolveria o nome e
+pularia a defesa); só text/html e text/plain; no máximo MAX_PAGE_BYTES lidos; scripts, estilos e navegação descartados.
 """
 
 from __future__ import annotations
 
+import http.client
 import ipaddress
 import logging
 import os
 import re
 import socket
+import ssl
 import time
 import urllib.error
 import urllib.parse
@@ -36,6 +39,7 @@ MAX_RESULTS = 3
 SEARCH_TIMEOUT = 6.0
 FETCH_TIMEOUT = 6.0
 MAX_PAGE_BYTES = 500_000
+ALLOWED_PORTS = (None, 80, 443)
 PAGE_CHARS = 1500  # o bloco todo cabe em MAX_CHARS (3000) sem ser cortado no meio
 RESULTS_TTL = 600.0  # segundos que "abra o resultado dois" continua valendo
 
@@ -119,19 +123,56 @@ def websearch_context(text: str, urlopen=urllib.request.urlopen, clock=time.mono
 
 
 # -- leitura de página ------------------------------------------------------------------------
+def _is_public(address: str) -> bool:
+    return ipaddress.ip_address(address.split("%")[0]).is_global
+
+
 def _check_url(url: str, resolve=socket.getaddrinfo) -> None:
-    """Levanta ValueError se a URL não é um endereço público de web (vale a cada redirecionamento)."""
+    """Levanta ValueError se a URL não é um endereço público de web. Pré-checagem (esquema, porta, nome); quem decide
+    de verdade é `_connect_public`, que resolve e conecta no mesmo passo."""
     parsed = urllib.parse.urlparse(url)
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
         raise ValueError("só http e https")
-    if parsed.port not in (None, 80, 443):
+    if parsed.port not in ALLOWED_PORTS:
         raise ValueError("porta não permitida")
     try:
         addresses = {info[4][0] for info in resolve(parsed.hostname, None)}
     except OSError as error:
         raise ValueError("endereço não resolve") from error
-    if not addresses or not all(ipaddress.ip_address(a.split("%")[0]).is_global for a in addresses):
+    if not addresses or not all(_is_public(a) for a in addresses):
         raise ValueError("endereço não público")
+
+
+def _connect_public(host: str, port: int, timeout, resolve=socket.getaddrinfo) -> socket.socket:
+    """Resolve o nome UMA vez, exige que todo endereço seja público e conecta a um dos endereços validados."""
+    infos = [info for info in resolve(host, port) if info[1] == socket.SOCK_STREAM]
+    if not infos or not all(_is_public(info[4][0]) for info in infos):
+        raise ValueError("endereço não público")
+    last: OSError = OSError("sem endereço para conectar")
+    for family, kind, proto, _, address in infos:
+        sock = socket.socket(family, kind, proto)
+        try:
+            sock.settimeout(timeout)
+            sock.connect(address)
+            return sock
+        except OSError as error:
+            last = error
+            sock.close()
+    raise last
+
+
+def _connections(resolve):
+    """Classes de conexão que só conectam ao endereço público validado por `_connect_public`."""
+    class Plain(http.client.HTTPConnection):
+        def connect(self):
+            self.sock = _connect_public(self.host, self.port, self.timeout, resolve)
+
+    class Secure(http.client.HTTPSConnection):
+        def connect(self):
+            sock = _connect_public(self.host, self.port, self.timeout, resolve)
+            self.sock = ssl.create_default_context().wrap_socket(sock, server_hostname=self.host)
+
+    return Plain, Secure
 
 
 class _CheckedRedirect(urllib.request.HTTPRedirectHandler):
@@ -143,11 +184,25 @@ class _CheckedRedirect(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+def _opener(resolve=socket.getaddrinfo) -> urllib.request.OpenerDirector:
+    plain, secure = _connections(resolve)
+
+    class Http(urllib.request.HTTPHandler):
+        def http_open(self, req):
+            return self.do_open(plain, req)
+
+    class Https(urllib.request.HTTPSHandler):
+        def https_open(self, req):
+            return self.do_open(secure, req)
+
+    # ProxyHandler({}) ignora http_proxy/https_proxy do ambiente: um proxy resolveria o nome e pularia a defesa
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}), _CheckedRedirect(resolve), Http(), Https())
+
+
 def _open_url(url: str, resolve=socket.getaddrinfo) -> tuple[str, bytes]:
     _check_url(url, resolve)
-    opener = urllib.request.build_opener(_CheckedRedirect(resolve))
     request = urllib.request.Request(url, headers={"User-Agent": "ultro-assistente/1.0", "Accept": "text/html,text/plain"})
-    with opener.open(request, timeout=FETCH_TIMEOUT) as response:
+    with _opener(resolve).open(request, timeout=FETCH_TIMEOUT) as response:
         return response.headers.get("Content-Type", ""), response.read(MAX_PAGE_BYTES)
 
 
