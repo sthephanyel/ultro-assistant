@@ -25,7 +25,7 @@ config.load_env()  # .env -> ambiente, antes de qualquer módulo ler variáveis
 import numpy as np  # noqa: E402
 import sounddevice as sd  # noqa: E402
 
-from ultro import check  # noqa: E402
+from ultro import check, greetings  # noqa: E402
 from ultro.audio import asr  # noqa: E402
 from ultro.audio.tts import Voice, create_voice  # noqa: E402
 from ultro import log as ultro_log  # noqa: E402
@@ -42,7 +42,6 @@ BLOCK_SIZE = asr.SAMPLE_RATE // 10  # blocos de 100 ms
 log = logging.getLogger("ultro.main")
 THINKING = "[pensando...]"
 LISTENING = "[ouvindo]"
-GREETING = "Às ordens, senhor. Pode falar."  # também testa a voz logo ao iniciar
 
 
 def parse_args() -> argparse.Namespace:
@@ -174,7 +173,7 @@ def run(use_ai: bool, use_voice: bool, use_bar: bool = False) -> None:
         print("Modo --sem-ia: somente transcrição.")
     print("Fale ao microfone. Ctrl+C encerra.\n")
     if voice:
-        start_reply(None, GREETING)  # o [ouvindo] aparece quando a saudação terminar
+        start_reply(None, greetings.pick())  # também testa a voz logo ao iniciar; o [ouvindo] aparece quando a saudação terminar
     else:
         show_listening()
 
