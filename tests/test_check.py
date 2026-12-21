@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from ultro import check, config
+from ultro.core import check, config
 
 DEVICES = [{"max_input_channels": 1, "max_output_channels": 2}]
 

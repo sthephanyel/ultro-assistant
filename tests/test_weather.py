@@ -6,7 +6,7 @@ import unittest
 import urllib.error
 
 from ultro import tools
-from ultro.llm import Chat
+from ultro.chat.llm import Chat
 from ultro.tools import weather
 
 SAMPLE = {

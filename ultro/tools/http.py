@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import urllib.request
 
-from ultro.common import DATA_NOTE, sanitize  # noqa: F401  (reexportados para as ferramentas)
+from ultro.core.common import DATA_NOTE, sanitize  # noqa: F401  (reexportados para as ferramentas)
 
 TIMEOUT = 4.0  # por consulta; soma-se ao tempo do modelo (voz)
 MAX_BYTES = 2_000_000  # resposta maior que isso é lida só até aqui

@@ -1,6 +1,6 @@
 """A saída dos últimos comandos cadastrados que você rodou: "qual foi o aviso do comando check?". Só leitura.
 
-Os comandos de comandos.txt falam só "terminou sem erro" e a última linha (ultro/shell.py). A saída completa fica na
+Os comandos de comandos.txt falam só "terminou sem erro" e a última linha (ultro/actions/shell.py). A saída completa fica na
 memória do programa (últimas execuções, até 30 linhas cada) e esta ferramenta a devolve ao modelo quando você pergunta
 por ela. Sem rodar nada: só lê o que já aconteceu.
 
@@ -19,8 +19,8 @@ from __future__ import annotations
 import re
 import time
 
-from ultro.ptnum import plain, spell
-from ultro.shell import RUNS, Run, RunLog
+from ultro.core.ptnum import plain, spell
+from ultro.actions.shell import RUNS, Run, RunLog
 from ultro.tools.http import sanitize
 from ultro.tools.named import tokens
 

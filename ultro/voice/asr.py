@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import sherpa_onnx
 
-from ultro.config import ROOT
+from ultro.core.config import ROOT
 
 SAMPLE_RATE = 16_000
 LANGUAGE = "pt-BR"

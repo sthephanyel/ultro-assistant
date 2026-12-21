@@ -2,7 +2,7 @@
 
 import unittest
 
-from ultro.wake import DEFAULT_ALIASES, FOLLOW_UP, WakeWord
+from ultro.voice.wake import DEFAULT_ALIASES, FOLLOW_UP, WakeWord
 
 
 class Clock:

@@ -21,7 +21,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from ultro.ptnum import plain
+from ultro.core.ptnum import plain
 from ultro.tools.gitlocal import find_repos, pick_repo
 from ultro.tools.http import DATA_NOTE, get_json, sanitize, unavailable
 

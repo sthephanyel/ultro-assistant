@@ -5,8 +5,8 @@ import unittest
 import urllib.request
 from unittest import mock
 
-from ultro import persona_eval as pe
-from ultro.llm import LLMError
+from ultro.chat import persona_eval as pe
+from ultro.chat.llm import LLMError
 
 
 class FakeBackend:
@@ -117,7 +117,7 @@ class CliTest(unittest.TestCase):
     def test_missing_key_stops_without_calling(self):
         with mock.patch.dict(os.environ, clear=False):
             os.environ.pop("OPENROUTER_API_KEY", None)
-            with mock.patch("ultro.config.load_env"):
+            with mock.patch("ultro.core.config.load_env"):
                 self.assertEqual(pe.main(["--executar", "--caso", "^identidade$"], out=self.out), 2)
         self.assertIn("OPENROUTER_API_KEY ausente", "\n".join(self.lines))
 

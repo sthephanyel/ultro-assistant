@@ -10,10 +10,10 @@ from unittest import mock
 
 import numpy as np
 
-from ultro import voiceid
-from ultro.commands import Commands
-from ultro.gate import ASK, ASK_VOICE, Gate
-from ultro.voiceid import ERROR, OTHER, OWNER, SHORT, VoiceID, speech_span
+from ultro.voice import voiceid
+from ultro.actions.commands import Commands
+from ultro.actions.gate import ASK, ASK_VOICE, Gate
+from ultro.voice.voiceid import ERROR, OTHER, OWNER, SHORT, VoiceID, speech_span
 
 RATE = voiceid.SAMPLE_RATE
 

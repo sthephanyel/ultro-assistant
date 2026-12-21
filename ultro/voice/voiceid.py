@@ -1,14 +1,14 @@
 """Voice ID: só a SUA voz confirma uma ação (opcional, desligado até você cadastrar a voz).
 
-Por que existe: a trava de confirmação (ultro/gate.py) só olha o TEXTO. Com a barra de estado e o microfone aberto,
+Por que existe: a trava de confirmação (ultro/actions/gate.py) só olha o TEXTO. Com a barra de estado e o microfone aberto,
 qualquer pessoa na sala (ou um vídeo) poderia dizer "sim, pode ir". Aqui o áudio do "sim" é comparado com a sua voz.
 Só o "sim" exige o dono; "não, cancela" vale de qualquer voz, porque cancelar é sempre seguro.
 
 Como funciona:
 - um modelo de locutor do sherpa-onnx (WeSpeaker ResNet34, 256 números por trecho de voz) converte o áudio em um vetor;
-- o cadastro é a média de vários trechos seus (`python -m ultro.voiceid enroll`), guardada em `voiceid.json`
+- o cadastro é a média de vários trechos seus (`python -m ultro.voice.voiceid enroll`), guardada em `voiceid.json`
   (fora do git, permissão 600). É DADO BIOMÉTRICO (LGPD): fica só neste computador, nunca vai ao log nem ao modelo;
-  `python -m ultro.voiceid forget` apaga;
+  `python -m ultro.voice.voiceid forget` apaga;
 - a comparação é por cosseno. Acima do limiar = dono.
 
 Válvulas:
@@ -16,7 +16,7 @@ Válvulas:
   (o modelo do OpenUltron, que serviu de referência, deixa passar nesses casos; aqui seria o contrário do objetivo);
 - frase curta demais não é julgável: com o Voice ID ligado a pergunta pede "sim, eu confirmo, pode ir" (cerca de dois
   segundos), em vez de "sim, pode ir";
-- o limiar NÃO está calibrado para a sua voz e para o seu microfone: use `python -m ultro.voiceid test` para medir.
+- o limiar NÃO está calibrado para a sua voz e para o seu microfone: use `python -m ultro.voice.voiceid test` para medir.
 """
 
 from __future__ import annotations
@@ -30,8 +30,8 @@ from pathlib import Path
 
 import numpy as np
 
-from ultro.config import ROOT
-from ultro.files import atomic_write
+from ultro.core.config import ROOT
+from ultro.actions.files import atomic_write
 
 log = logging.getLogger("ultro.voiceid")
 
@@ -40,7 +40,7 @@ MODEL = ROOT / "models" / "wespeaker_en_voxceleb_resnet34.onnx"
 PROFILE = ROOT / "voiceid.json"
 MIN_SPEECH = 0.8  # segundos de VOZ (sem silêncio) para julgar; menos que isso = inconclusivo = recusa. Medido: "sim, pode ir" tem 0,6 s e "sim, eu confirmo, pode ir" 1,1 s (voz sintética)
 MAX_SECONDS = 20  # só os últimos 20 s da frase entram na comparação
-DEFAULT_THRESHOLD = 0.4  # NÃO calibrado: ver `python -m ultro.voiceid test`
+DEFAULT_THRESHOLD = 0.4  # NÃO calibrado: ver `python -m ultro.voice.voiceid test`
 MIN_CLIPS = 3
 FRAME = 0.02
 
@@ -201,7 +201,7 @@ def main(argv: list[str] | None = None, record=_record, voice: VoiceID | None = 
     if command == "status":
         out(f"Cadastro: {'sim' if voice.enrolled else 'não'}. Modelo: {'ok' if Path(MODEL).is_file() else 'ausente (rode ./scripts/download-models.sh voz-id)'}.")
         if voice.enrolled:
-            out(f"Limiar: {voice.threshold:.2f} (não calibrado; use: python -m ultro.voiceid test).")
+            out(f"Limiar: {voice.threshold:.2f} (não calibrado; use: python -m ultro.voice.voiceid test).")
         return 0
     if command == "forget":
         out("Cadastro apagado." if voice.forget() else "Não havia cadastro.")
@@ -218,11 +218,11 @@ def main(argv: list[str] | None = None, record=_record, voice: VoiceID | None = 
             out(f"Não cadastrei: {exc}")
             return 1
         out(f"Voz cadastrada com {result['clips']} trechos. Pior semelhança entre os seus próprios trechos: {result['min_self_score']}. "
-            f"Limiar escolhido: {result['threshold']}. Confira com: python -m ultro.voiceid test (você, e depois outra pessoa).")
+            f"Limiar escolhido: {result['threshold']}. Confira com: python -m ultro.voice.voiceid test (você, e depois outra pessoa).")
         return 0
     if command == "test":
         if not voice.enrolled:
-            out("Sem cadastro. Rode: python -m ultro.voiceid enroll")
+            out("Sem cadastro. Rode: python -m ultro.voice.voiceid enroll")
             return 1
         input("Tecle Enter e diga: sim, eu confirmo, pode ir.\n")
         audio = record(4)
@@ -232,7 +232,7 @@ def main(argv: list[str] | None = None, record=_record, voice: VoiceID | None = 
             return 1
         out(f"Pontuação {value:.2f} contra o limiar {voice.threshold:.2f}: {'seria aceito como dono' if value >= voice.threshold else 'seria recusado'}.")
         return 0
-    out("Uso: python -m ultro.voiceid [status|enroll|test|forget]")
+    out("Uso: python -m ultro.voice.voiceid [status|enroll|test|forget]")
     return 2
 
 

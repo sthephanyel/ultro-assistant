@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from ultro.ptnum import plain
+from ultro.core.ptnum import plain
 
 MAX_ENTRIES = 50
 

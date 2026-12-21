@@ -10,15 +10,15 @@ Válvulas gerais (valem para todas):
 - no máximo MAX_BLOCKS blocos por fala e MAX_CHARS caracteres no total, para uma fala
   que acione muitas fontes não inflar o prompt;
 - as ferramentas só leem. Ações com efeito colateral (timers, tarefas, criar arquivo, comandos) ficam em
-  ultro/commands.py, atrás da trava de confirmação quando persistem ou executam algo.
+  ultro/actions/commands.py, atrás da trava de confirmação quando persistem ou executam algo.
 """
 
 from __future__ import annotations
 
 import logging
 
-from ultro.redact import redact
-from ultro.tasks import tasks_context
+from ultro.core.redact import redact
+from ultro.actions.tasks import tasks_context
 from ultro.tools.arquivos import arquivos_context
 from ultro.tools.brasil import brasil_context
 from ultro.tools.calc import calc_context

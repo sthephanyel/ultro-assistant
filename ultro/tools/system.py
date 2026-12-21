@@ -10,7 +10,7 @@ import re
 import shutil
 from pathlib import Path
 
-from ultro.ptnum import plain, spell
+from ultro.core.ptnum import plain, spell
 
 _TRIGGER = re.compile(
     r"como esta (o |a |meu |minha )*(computador|maquina|pc|sistema|notebook|servidor)|memoria ram|uso de memoria"

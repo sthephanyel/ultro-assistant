@@ -9,7 +9,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from ultro.ptnum import plain
+from ultro.core.ptnum import plain
 from ultro.tools.http import DATA_NOTE, get_json, sanitize, unavailable
 
 log = logging.getLogger("ultro.packages")

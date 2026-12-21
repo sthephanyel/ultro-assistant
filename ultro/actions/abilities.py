@@ -2,7 +2,7 @@
 
 - a seção "O que você sabe fazer" do prompt de sistema (o modelo passa a conhecer as
   capacidades e a frase certa de cada uma);
-- a resposta falada do comando local "o que você sabe fazer?" (ultro/commands.py), que não
+- a resposta falada do comando local "o que você sabe fazer?" (ultro/actions/commands.py), que não
   passa pela LLM e portanto é sempre correta.
 
 Ao criar uma ferramenta nova em ultro/tools/__init__.py (ou um comando novo), some uma
@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import re
 
-from ultro.ptnum import plain
+from ultro.core.ptnum import plain
 
 # chave (nome em TOOLS, "timers", "filewrite" ou "shell") -> (o que faz, frases de exemplo, escritas como se fala)
 ABILITIES: dict[str, tuple[str, tuple[str, ...]]] = {

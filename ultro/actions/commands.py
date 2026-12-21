@@ -12,12 +12,12 @@ from __future__ import annotations
 
 import logging
 
-from ultro.abilities import help_reply, is_help
-from ultro.filewriter import FileWriter
-from ultro.gate import Gate
-from ultro.shell import Shell
-from ultro.tasks import Tasks
-from ultro.timers import Timers
+from ultro.actions.abilities import help_reply, is_help
+from ultro.actions.filewriter import FileWriter
+from ultro.actions.gate import Gate
+from ultro.actions.shell import Shell
+from ultro.actions.tasks import Tasks
+from ultro.actions.timers import Timers
 
 log = logging.getLogger("ultro.commands")
 

@@ -6,9 +6,9 @@ import unittest
 
 import numpy as np
 
-from ultro.audio.tts import Voice, play_with_levels
-from ultro.bargein import BargeIn, ENV
-from ultro.llm import Chat
+from ultro.voice.tts import Voice, play_with_levels
+from ultro.voice.bargein import BargeIn, ENV
+from ultro.chat.llm import Chat
 
 
 class FromEnvTest(unittest.TestCase):

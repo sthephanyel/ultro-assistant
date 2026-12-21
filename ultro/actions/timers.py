@@ -19,8 +19,8 @@ import re
 import time
 from dataclasses import dataclass, field
 
-from ultro.ptnum import plain, spell, spell_duration, words_to_digits
-from ultro.common import sanitize
+from ultro.core.ptnum import plain, spell, spell_duration, words_to_digits
+from ultro.core.common import sanitize
 
 log = logging.getLogger("ultro.timers")
 

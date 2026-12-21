@@ -16,8 +16,8 @@ import os
 import re
 import subprocess
 
-from ultro.config import ROOT
-from ultro.ptnum import plain, spell
+from ultro.core.config import ROOT
+from ultro.core.ptnum import plain, spell
 from ultro.tools.http import sanitize
 from ultro.tools.named import load_named, pick
 

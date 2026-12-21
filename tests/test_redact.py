@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest import mock
 
 from ultro import tools
-from ultro.redact import SECRET, redact
+from ultro.core.redact import SECRET, redact
 
 OR_KEY = "sk-or-v1-" + "a1b2c3d4" * 5
 TAVILY = "tvly-" + "x9y8z7w6" * 3

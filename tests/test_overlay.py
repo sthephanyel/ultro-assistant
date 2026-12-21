@@ -6,8 +6,9 @@ from pathlib import Path
 
 import numpy as np
 
-from ultro import check, overlay
-from ultro.audio.tts import play_with_levels
+from ultro.core import check
+from ultro import overlay
+from ultro.voice.tts import play_with_levels
 from ultro.overlay import NullOverlay, Overlay, encode, parse
 from ultro.overlay.levels import NOISE_FLOOR, envelope, level_of, to_level
 from ultro.overlay.motion import smooth

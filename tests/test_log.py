@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from ultro import log
+from ultro.core import log
 
 
 class LogSetupTest(unittest.TestCase):

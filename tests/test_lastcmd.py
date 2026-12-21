@@ -6,9 +6,9 @@ import unittest
 from pathlib import Path
 
 from ultro import tools
-from ultro.gate import Gate
-from ultro.llm import Chat, SYSTEM_MARK
-from ultro.shell import KEEP, MAX_LINES, RunLog, Shell, run_command
+from ultro.actions.gate import Gate
+from ultro.chat.llm import Chat, SYSTEM_MARK
+from ultro.actions.shell import KEEP, MAX_LINES, RunLog, Shell, run_command
 from ultro.tools import lastcmd
 
 

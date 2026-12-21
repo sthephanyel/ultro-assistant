@@ -24,7 +24,7 @@ from typing import Callable, Iterable
 
 import numpy as np
 
-from ultro.config import ROOT
+from ultro.core.config import ROOT
 from ultro.overlay.levels import envelope
 
 log = logging.getLogger("ultro.tts")
@@ -97,7 +97,7 @@ class Voice:
         self.said: collections.deque = collections.deque(maxlen=8)  # (instante, frase) das últimas frases sintetizadas
 
     def stop(self) -> None:
-        """Interrompe a fala em curso (e o que falta dela): usado quando o usuário fala por cima (ultro.bargein)."""
+        """Interrompe a fala em curso (e o que falta dela): usado quando o usuário fala por cima (ultro.voice.bargein)."""
         self._cancel.set()
         self._stop()
 

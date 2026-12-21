@@ -13,7 +13,7 @@ import os
 import re
 import subprocess
 
-from ultro.ptnum import plain, words_to_digits
+from ultro.core.ptnum import plain, words_to_digits
 from ultro.tools.http import sanitize
 
 log = logging.getLogger("ultro.ports")

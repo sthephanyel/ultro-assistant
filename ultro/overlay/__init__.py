@@ -18,7 +18,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from ultro.config import ROOT
+from ultro.core.config import ROOT
 
 log = logging.getLogger("ultro.overlay")
 

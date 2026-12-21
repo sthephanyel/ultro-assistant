@@ -14,10 +14,10 @@ from __future__ import annotations
 import logging
 import re
 
-from ultro.common import files_dir, sanitize
-from ultro.files import atomic_write
-from ultro.gate import Gate
-from ultro.ptnum import plain
+from ultro.core.common import files_dir, sanitize
+from ultro.actions.files import atomic_write
+from ultro.actions.gate import Gate
+from ultro.core.ptnum import plain
 
 log = logging.getLogger("ultro.filewriter")
 

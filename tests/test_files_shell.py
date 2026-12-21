@@ -8,11 +8,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from ultro.commands import Commands
-from ultro.filewriter import FileWriter, _safe_name
-from ultro.gate import Gate
-from ultro.shell import Shell, load_allowed, run_command
-from ultro.tasks import Tasks
+from ultro.actions.commands import Commands
+from ultro.actions.filewriter import FileWriter, _safe_name
+from ultro.actions.gate import Gate
+from ultro.actions.shell import Shell, load_allowed, run_command
+from ultro.actions.tasks import Tasks
 from ultro.tools import arquivos
 from ultro.tools.arquivos import allowed, arquivos_context
 
