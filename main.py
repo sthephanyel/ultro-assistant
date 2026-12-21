@@ -34,6 +34,7 @@ from ultro import overlay  # noqa: E402
 from ultro.commands import Commands  # noqa: E402
 from ultro import voiceid  # noqa: E402
 from ultro.wake import WakeWord  # noqa: E402
+from ultro.bargein import BargeIn  # noqa: E402
 from ultro.overlay.levels import level_of  # noqa: E402
 from ultro.llm import Chat, LLMError, OpenRouter, load_system  # noqa: E402
 
@@ -111,6 +112,10 @@ def speak_reply(chat: Chat | None, voice: Voice | None, text: str, state: str = 
         clear_thinking()
         bar.state("error")
         print(f"\n[erro] Falha ao consultar a LLM: {exc}", file=sys.stderr)
+    finally:
+        close = getattr(pieces, "close", None)
+        if close:
+            close()  # interrompida no meio: fecha a conexão com a LLM e o Chat guarda só o que já veio
     print("\n")
 
 
@@ -137,14 +142,21 @@ def run(use_ai: bool, use_voice: bool, use_bar: bool = False) -> None:
 
     chat = Chat(OpenRouter(), load_system(), context_for=tools.context_for) if use_ai else None
     commands = Commands() if use_ai else None  # timers, tarefas e confirmações: tratados antes da LLM
-    if commands:
-        enable_voice_id(commands)
+    vid = enable_voice_id(commands) if commands else None
     wake = WakeWord.from_env() if chat else None  # ULTRO_WAKE_WORD: sem o nome, a frase é descartada aqui, sem ir à LLM
     if wake:
         print(f"Palavra de ativação ligada: diga {wake.primary} antes do pedido (apelidos: {', '.join(wake.aliases)}).")
+    try:
+        barge = BargeIn.from_env()
+    except ValueError as exc:
+        print(f"[aviso] {exc}", file=sys.stderr)
+        barge = BargeIn(False)
     if use_bar:
         bar = open_bar()
     voice = load_voice(bar.level) if use_ai and use_voice else None
+    barge_on = barge.enabled and voice is not None
+    if barge_on:
+        print("Interrupção por voz ligada (fone de ouvido): fale por cima e o Ultro para. NÃO use com alto-falante.")
 
     # Ligado enquanto o Ultro responde/fala. Nesse tempo o microfone continua
     # sendo lido, mas o áudio é descartado (evita transcrever a própria voz).
@@ -179,6 +191,7 @@ def run(use_ai: bool, use_voice: bool, use_bar: bool = False) -> None:
 
     last_partial = ""
     was_busy = False
+    interrupted = False  # o usuário falou por cima da resposta (só com ULTRO_BARGE_IN=fone)
     # áudio da frase em curso (até ~20 s): o Voice ID compara o "sim" com a sua voz. Zera junto com o reconhecedor.
     utterance: collections.deque = collections.deque(maxlen=voiceid.MAX_SECONDS * 10)
     bar_mode = None  # estado de repouso já enviado à barra (None = reenviar)
@@ -192,6 +205,32 @@ def run(use_ai: bool, use_voice: bool, use_bar: bool = False) -> None:
 
                 if busy.is_set():
                     was_busy, bar_mode = True, None
+                    if barge_on and (interrupted or voice.speaking.is_set()):
+                        # fone: o reconhecedor segue ouvindo enquanto o Ultro fala, para o usuário poder interrompê-lo
+                        block = np.asarray(audio, dtype=np.float32).reshape(-1)
+                        utterance.append(block.copy())
+                        stream.accept_waveform(asr.SAMPLE_RATE, block)
+                        while recognizer.is_ready(stream):
+                            recognizer.decode_stream(stream)
+                        if not interrupted:
+                            heard_now = recognizer.get_result(stream)
+                            # decide ANTES de olhar o fim da frase: uma frase curta ("que dia é hoje") só chega inteira
+                            # no endpoint, e descartá-lo sem olhar perderia justamente o pedido de quem interrompeu
+                            if barge.heard(heard_now, voice.recent_said()):
+                                if vid and vid.check(np.concatenate(utterance)) == voiceid.OTHER:
+                                    log.info("interrupção recusada: a voz não é a do dono")
+                                    recognizer.reset(stream)
+                                    utterance.clear()
+                                else:
+                                    interrupted = True
+                                    log.info("interrompido pelo usuário: %r", heard_now)
+                                    voice.stop()
+                                    if wake:
+                                        wake.reply_finished()  # o que vem a seguir é continuação da conversa: sem o nome
+                                    print("\n(interrompido)")
+                            elif recognizer.is_endpoint(stream):  # pausa sem interromper: descarta, como no fluxo normal
+                                recognizer.reset(stream)
+                                utterance.clear()
                     continue
                 # confirmação pendente (dentro do prazo) = azul pulsando; senão, ouvindo
                 mode = "confirming" if commands and commands.gate.live() else "listening"
@@ -202,7 +241,10 @@ def run(use_ai: bool, use_voice: bool, use_bar: bool = False) -> None:
                 if commands and not last_partial and (alert := commands.next_announcement()):
                     start_reply(None, alert, "alert")  # timer vencido: fala só com o Ultro livre e sem você falando
                     continue
-                if was_busy:  # resposta terminou: recomeça o reconhecimento do zero
+                if was_busy and interrupted:  # o que o usuário já falou por cima É o começo do pedido: não zera
+                    interrupted = was_busy = False
+                    last_partial = ""
+                elif was_busy:  # resposta terminou: recomeça o reconhecimento do zero
                     recognizer.reset(stream)
                     utterance.clear()
                     last_partial, was_busy = "", False

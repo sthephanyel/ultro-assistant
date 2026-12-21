@@ -219,6 +219,15 @@ class Chat:
             for piece in self.backend.stream(self.system, window):
                 parts.append(piece)
                 yield piece
+        except GeneratorExit:
+            # fechada no meio (o usuário interrompeu a fala): guarda o que já veio, para ele poder dizer "continua".
+            # Sem texto nenhum, descarta o turno como nas falhas.
+            partial = "".join(parts).strip()
+            if partial:
+                self.history.append({"role": "assistant", "content": partial})
+            else:
+                self.history.pop()
+            raise
         except BaseException:
             self.history.pop()
             raise
