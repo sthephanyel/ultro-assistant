@@ -11,7 +11,7 @@ from ultro.commands import Commands
 from ultro.timers import Timers
 from ultro.gate import Gate
 from ultro.tasks import Tasks
-from ultro.tools import web
+from ultro.tools import health, logs, web
 
 COMMANDS = {"timers", "filewrite", "shell"}  # capacidades tratadas por ultro/commands.py, não por TOOLS
 
@@ -32,6 +32,12 @@ class AbilitiesTest(unittest.TestCase):
         self.addCleanup(web.reset)
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(urllib.request, "urlopen", _offline), \
                 mock.patch.dict(os.environ):
+            (Path(tmp) / "logs.txt").write_text("api = file:/dev/null\n")  # listas pessoais: só estas entradas, nunca as suas
+            (Path(tmp) / "urls.txt").write_text("api = http://127.0.0.1:9/\n")
+            for module, name, file in ((logs, "LOGS_FILE", "logs.txt"), (health, "URLS_FILE", "urls.txt")):
+                patch = mock.patch.object(module, name, Path(tmp) / file)
+                patch.start()
+                self.addCleanup(patch.stop)
             os.environ.pop("TAVILY_API_KEY", None)  # nunca gastar a cota da busca num teste
             commands = Commands(Gate(), Timers(), Tasks(Gate(), Path(tmp) / "tasks.md"))
             for key, (_, examples) in ABILITIES.items():

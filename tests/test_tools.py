@@ -115,19 +115,6 @@ class SystemTest(unittest.TestCase):
         for expected in ("8.0 de 16.0 gigabytes", "0.50 (um minuto)", "ligado há um dia e uma hora", "bateria: 80 por cento, na bateria"):
             self.assertIn(expected, block)
 
-    def test_docker_uses_fixed_arguments_without_shell(self):
-        run = mock.Mock(return_value=subprocess.CompletedProcess([], 0, stdout="api: Up 2 hours\ndb: Up 1 hour\n"))
-        block = system.system_context("quais docker estão rodando?", run=run)
-        self.assertIn("2 contêiner(es) rodando", block)
-        argv = run.call_args.args[0]
-        self.assertEqual(argv, ["docker", "ps", "--format", "{{.Names}}: {{.Status}}"])
-        self.assertFalse(run.call_args.kwargs["shell"])
-        self.assertLessEqual(run.call_args.kwargs["timeout"], 5)
-
-    def test_docker_down_is_reported(self):
-        run = mock.Mock(return_value=subprocess.CompletedProcess([], 1, stdout=""))
-        self.assertIn("não consegui consultar", system.system_context("docker", run=run))
-
     def test_other_speech(self):
         self.assertEqual(system.system_context("quem é você"), "")
 

@@ -1,0 +1,5 @@
+# Copie para urls.txt (que NÃO vai para o git): cp urls.example.txt urls.txt
+# Cada linha: nome falado = URL (http ou https; pode ser localhost ou rede interna).
+# Diga: "o api está no ar?" ou "meus sites estão no ar?". Um GET por URL; a URL nunca é falada.
+api = http://localhost:8000/health
+site = https://exemplo.com.br

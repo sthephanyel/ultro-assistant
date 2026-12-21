@@ -1,0 +1,8 @@
+# Copie para logs.txt (que NÃO vai para o git): cp logs.example.txt logs.txt
+# Cada linha: nome falado = origem. Origens:
+#   journal:unidade.service        serviço do systemd do sistema
+#   journal-user:unidade.service   serviço do systemd do usuário
+#   file:/caminho/do/arquivo.log   arquivo de log (só o final é lido)
+# Diga: "o que deu erro no api?" ou "log do worker". Só leitura; o resultado passa por redact().
+api = journal:minha-api.service
+nginx = file:/var/log/nginx/error.log

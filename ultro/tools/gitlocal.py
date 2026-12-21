@@ -1,10 +1,11 @@
-"""Git local, SÓ LEITURA: branch, arquivos modificados e últimos commits.
+"""Git local, SÓ LEITURA: branch, arquivos modificados, últimos commits, último commit, resumo do diff, histórico e branches.
 
 Válvulas de segurança:
 - só repositórios de uma lista (ULTRO_GIT_DIRS, separada por ":"; padrão: a pasta que
   contém este projeto), e a fala só escolhe ENTRE eles, nunca um caminho livre;
-- só três comandos, com argumentos fixos, sem shell, com prazo de 5 s;
-- nunca lê o conteúdo dos arquivos nem o diff (podem ter segredos): só nomes;
+- só comandos fixos (status, log, show --stat, diff --stat, branch), sem shell, com prazo de 5 s;
+- nunca lê o conteúdo dos arquivos nem o diff linha a linha (podem ter segredos): só nomes e contagens (`--stat`),
+  com `--no-ext-diff` e `--no-textconv` para um repositório não confiável não executar nada;
 - `core.fsmonitor`, hooks e pager desligados: um repositório não confiável não executa nada.
 """
 
@@ -28,8 +29,13 @@ MAX_REPOS = 200
 
 _TRIGGER = re.compile(
     r"\bgit\b|\bbranch\b|\bramo\b|\bcommits?\b|o que (eu )?(mudei|alterei|modifiquei)|arquivos (modificados|alterados)"
-    r"|status do (projeto|repositorio)|repositorio|alteracoes pendentes"
+    r"|status do (projeto|repositorio)|repositorio|alteracoes pendentes|\bdiff\b|diferenca (do|no|para) (git|repositorio|projeto|commit)|historico (do|de) (git|commits|repositorio)"
+    r"|ultima (mudanca|alteracao)|\bramos\b|\bbranches\b"
 )
+_LAST = re.compile(r"ultimo commit|ultima (mudanca|alteracao)|commit mais recente")
+_DIFF = re.compile(r"\bdiff\b|diferenca")
+_HISTORY = re.compile(r"historico|\blog\b|ultimos (dez |10 )?commits")
+_BRANCHES = re.compile(r"\bbranches\b|\bramos\b|quais branch")
 _SAFE_GIT = ["git", "--no-pager", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
              "-c", "protocol.ext.allow=never"]
 
@@ -88,6 +94,51 @@ def summarize(name: str, path: Path, run=subprocess.run) -> str:
     return f"Repositório {sanitize(name, 60)}: branch {branch}; {work}. Últimos commits: {commits}"
 
 
+_STAT = ["--no-ext-diff", "--no-textconv", "--stat=100", "--no-color"]
+
+
+def _stat_files(output: str) -> tuple[list[str], str]:
+    """Linhas "arquivo | n" e o resumo final ("3 files changed, ...") de uma saída `--stat`."""
+    lines = [line for line in output.splitlines() if line.strip()]
+    summary = lines[-1].strip() if lines and "changed" in lines[-1] else ""
+    files = [line.split("|")[0].strip() for line in lines if "|" in line]
+    return files, summary
+
+
+def _files_text(files: list[str], summary: str) -> str:
+    shown = ", ".join(sanitize(f, 60) for f in files[:MAX_FILES])
+    more = f" e mais {len(files) - MAX_FILES}" if len(files) > MAX_FILES else ""
+    return f"{shown}{more} ({sanitize(summary, 80)})" if files else "nenhum arquivo"
+
+
+def last_commit(name: str, path: Path, run=subprocess.run) -> str:
+    out = _git(path, ["show", "-1", "--format=%h %s (%ar, %an)", *_STAT], run).splitlines()
+    head = sanitize(out[0], 140) if out else "sem commits"
+    files, summary = _stat_files("\n".join(out[1:]))
+    return f"Repositório {sanitize(name, 60)}: último commit {head}. Arquivos: {_files_text(files, summary)}"
+
+
+def diff_summary(name: str, path: Path, run=subprocess.run) -> str:
+    files, summary = _stat_files(_git(path, ["diff", "HEAD", *_STAT], run))
+    untracked = [l[3:] for l in _git(path, ["status", "--porcelain=v1"], run).splitlines() if l.startswith("??")]
+    extra = f"; arquivos novos sem rastreio: {', '.join(sanitize(u, 60) for u in untracked[:MAX_FILES])}" if untracked else ""
+    return f"Repositório {sanitize(name, 60)}: diferença para o último commit: {_files_text(files, summary)}{extra}"
+
+
+def history(name: str, path: Path, run=subprocess.run) -> str:
+    lines = _git(path, ["log", "-n", "10", "--format=%h %s (%ar)"], run).splitlines()
+    return f"Repositório {sanitize(name, 60)}: últimos dez commits: " + ("; ".join(sanitize(l, 90) for l in lines) or "sem commits")
+
+
+def branches(name: str, path: Path, run=subprocess.run) -> str:
+    out = _git(path, ["branch", "--format=%(HEAD)%(refname:short)"], run).splitlines()
+    current = next((sanitize(l[1:], 60) for l in out if l.startswith("*")), "desconhecida")
+    others = [sanitize(l.strip(), 40) for l in out if not l.startswith("*") and l.strip()]
+    more = f" e mais {len(others) - MAX_FILES}" if len(others) > MAX_FILES else ""
+    return (f"Repositório {sanitize(name, 60)}: branch atual {current}; outras: "
+            + (", ".join(others[:MAX_FILES]) + more if others else "nenhuma"))
+
+
 def gitlocal_context(text: str, repos: dict[str, Path] | None = None, run=subprocess.run) -> str:
     words = plain(text)
     if not _TRIGGER.search(words):
@@ -97,7 +148,9 @@ def gitlocal_context(text: str, repos: dict[str, Path] | None = None, run=subpro
     if chosen is None:
         return "[Não achei nenhum repositório git configurado. Diga isso e não invente.]"
     try:
-        body = summarize(*chosen, run=run)
+        mode = (last_commit if _LAST.search(words) else branches if _BRANCHES.search(words)
+                else history if _HISTORY.search(words) else diff_summary if _DIFF.search(words) else summarize)
+        body = mode(*chosen, run=run)
     except Exception as exc:
         log.warning("git falhou: %r", exc)
         return f"[A consulta ao git de {sanitize(chosen[0], 60)} FALHOU agora. Diga que não conseguiu e não invente.]"

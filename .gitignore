@@ -28,3 +28,7 @@ comandos.txt
 
 # Voice ID: cadastro da sua voz (DADO BIOMÉTRICO, só neste computador)
 voiceid.json
+
+# Serviços e URLs das ferramentas de desenvolvimento (listas pessoais; modelos: logs.example.txt e urls.example.txt)
+logs.txt
+urls.txt

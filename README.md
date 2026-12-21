@@ -49,6 +49,8 @@ ultro-assistente/
 ├── comandos.example.txt # modelo da lista de comandos por voz (versionado)
 ├── voiceid.json         # o cadastro da sua voz (fora do git; dado biométrico)
 ├── comandos.txt         # os comandos que você libera (fora do git)
+├── logs.example.txt     # modelo da lista de logs (versionado); logs.txt é o seu (fora do git)
+├── urls.example.txt     # modelo da lista de URLs do healthcheck (versionado); urls.txt é o seu (fora do git)
 └── logs/                # ultro.log (fora do git)
 ```
 
@@ -149,8 +151,12 @@ O Ultro não navega nem executa nada por conta própria: **o modelo nunca chama 
 | Data e hora | "que dia é hoje?", "quantos dias faltam para o Natal?" | relógio local, fuso de Fortaleza |
 | Contas e conversões | "quanto é vinte e cinco vezes quatro?", "converta 100 graus celsius para fahrenheit", "converta 255 para hexadecimal", "timestamp 1700000000" | local, sem `eval` |
 | Cotação | "quanto está o dólar e o bitcoin?" | AwesomeAPI |
-| Estado da máquina | "como está a memória do computador?", "quais docker estão rodando?" | `/proc`, `/sys`, `docker ps` |
-| Git local | "qual a branch do ultro assistente?", "o que eu mudei?" | `git` só leitura nos seus repositórios |
+| Estado da máquina | "como está a memória do computador?" | `/proc`, `/sys` |
+| Git local | "qual a branch do ultro assistente?", "o que eu mudei?", "qual foi o último commit?", "mostre o diff do projeto", "histórico do git", "quais são as branches?" | `git` só leitura nos seus repositórios (diff só com nomes e contagens) |
+| Docker | "quais docker estão rodando?", "algum contêiner parado?", "erros no log do container api" | `docker ps -a` e `docker logs --tail` |
+| Portas | "o que está usando a porta oito mil?", "quais portas estão abertas?" | `ss -ltnp` |
+| Healthcheck | "o api está no ar?", "meus sites estão no ar?" | só as URLs de `urls.txt` |
+| Logs de serviço | "o que deu erro no log do api?" | só os serviços de `logs.txt` (`journalctl` ou arquivo) |
 | GitHub | "tem PR para eu revisar?", "como está o CI do meu projeto?" | API do GitHub, token só de leitura |
 | Status de serviços | "o GitHub está fora do ar?" | páginas públicas de status (GitHub, Cloudflare) |
 | Versão de pacotes | "qual a última versão do fast api?" | PyPI e npm |
@@ -257,6 +263,8 @@ O objetivo é validar de fora para dentro, isolando cada peça, para saber qual 
 **Janela deslizante de 20 mensagens (~10 trocas)**, sempre começando por fala do usuário. Se a chamada falha ou vem vazia, o turno é descartado para manter a alternância usuário/assistente válida. Resumo rolante ficou de fora: resumo pode alucinar e virar "verdade".
 
 **Voz frase a frase.** Uma thread sintetiza a frase N+1 enquanto outra toca a N. Frases com menos de 12 caracteres são juntadas à seguinte. Falha de voz vira aviso e o texto continua. O Piper *faber* foi escolhido em teste de escuta; o Kokoro foi descartado por RTF ~2,2 em CPU (mais lento que o tempo real). A persona manda escrever números e siglas **por extenso**, porque o TTS erra dígitos, e `clean_for_speech` desfaz frase inteira em CAIXA ALTA (modelos gratuitos faziam isso).
+
+**Ferramentas de desenvolvimento (`logs`, `docker`, `health`, `ports`, `gitlocal`).** Inspiradas no `git_tool`, `db_query` e `http_request` do OpenUltron, mas reescritas: as deles são chamadas pelo modelo; aqui continua valendo o gatilho local. Todas só leem. `logs.txt` e `urls.txt` (`nome falado = valor`, modelos `*.example.txt`) existem porque a fala só pode ESCOLHER entre nomes que você escreveu: unidade do systemd, caminho de log e URL nunca vêm da fala (o `journalctl` recebe a unidade validada, sem `-` no começo). O healthcheck não segue redirecionamento, ignora proxy do ambiente (para `localhost` funcionar) e nunca lê o corpo, então não precisa da trava de SSRF, que protege URLs que NÃO são suas. Logs, Docker, portas e healthcheck passam por `redact()` porque log é onde mais vaza token e senha. O Docker saiu do `system.py` para ter ferramenta própria (antes só listava os rodando). O diff do `gitlocal` usa `--stat`, com `--no-ext-diff` e `--no-textconv`: nomes e contagens, nunca linhas de código, que podem ter segredo. O banco só leitura foi proposto e NÃO foi feito: precisa de um usuário sem permissão de escrita e de decisão sobre produção. Medido em máquina real: `ss`, `docker ps -a`, `journalctl` e git responderam em menos de um segundo. Não medido: logs de arquivo grande em disco lento, e o Docker com muitos contêineres (o resumo mostra só oito).
 
 **Tavily como provedor de busca.** Pesquisado em dezembro de 2026: a Brave Search API deixou de ter plano gratuito (créditos mensais de US$ 5 e cartão obrigatório, segundo vários comparativos; a página oficial de preços não abriu na leitura), o Serper dá um crédito único, o SearXNG exige hospedar. A Tavily tem JSON simples, trechos já prontos para modelos, `basic` custa 1 crédito e aceita cadastro sem cartão (segundo terceiros). Para trocar, só `web.py` muda (`SEARCH_URL`, corpo e leitura de `results`). A leitura de página é local (e não a `/extract` da Tavily) para não gastar créditos nem enviar a URL a mais um serviço; o custo é a defesa contra SSRF acima.
 

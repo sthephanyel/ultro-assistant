@@ -26,8 +26,15 @@ ABILITIES: dict[str, tuple[str, tuple[str, ...]]] = {
     "packages": ("dizer a última versão de um pacote do PyPI ou do npm", ("qual a última versão do pacote requests?",)),
     "status": ("dizer se o GitHub ou a Cloudflare estão fora do ar", ("o GitHub está fora do ar?",)),
     "github": ("listar pull requests, issues e o resultado do CI no GitHub", ("tenho pull requests abertas?",)),
-    "gitlocal": ("mostrar o status e os últimos commits dos repositórios locais", ("o que eu mudei no repositório?",)),
-    "system": ("dizer o estado do computador: memória, processador, disco, bateria e Docker", ("como está o computador?",)),
+    "gitlocal": ("mostrar o status, o último commit, o resumo do diff, o histórico e as branches dos repositórios locais",
+                 ("o que eu mudei no repositório?", "qual foi o último commit?", "mostre o diff do projeto", "quais são as branches?")),
+    "system": ("dizer o estado do computador: memória, processador, disco e bateria", ("como está o computador?",)),
+    "docker": ("dizer quais contêineres Docker estão rodando, parados ou reiniciando e os erros do log de um contêiner",
+               ("quais docker estão rodando?", "algum contêiner parado?")),
+    "ports": ("dizer o que está escutando em uma porta ou quais portas estão abertas",
+              ("o que está usando a porta oito mil?", "quais portas estão abertas?")),
+    "health": ("dizer se um site ou serviço que você cadastrou em urls.txt está no ar", ("meus sites estão no ar?",)),
+    "logs": ("mostrar os erros recentes no log de um serviço que você cadastrou em logs.txt", ("o que deu erro no log do api?",)),
     "tasks": ("ler a lista de tarefas, anotar uma tarefa e concluir uma pelo número, com confirmação por voz",
               ("quais são as minhas tarefas?", "anote a tarefa comprar pão")),
     "websearch": ("pesquisar na internet e ler os principais resultados (a consulta vai à Tavily)",
@@ -73,7 +80,8 @@ def help_reply() -> str:
     return (
         "Posso dizer hora e data, fazer contas e conversões, e dar o clima de qualquer lugar. "
         "Consulto cotação, CEP, CNPJ, feriados, versão de pacotes e se o GitHub caiu. "
-        "Mostro pull requests e issues, os commits e o status dos seus repositórios, e o estado do computador. "
+        "Mostro pull requests e issues, os commits, o diff e as branches dos seus repositórios, e o estado do computador. "
+        "Para desenvolvimento, digo os contêineres Docker, as portas abertas, se os seus serviços estão no ar e os erros nos logs deles. "
         "Guardo suas tarefas e crio timers, lembretes e Pomodoro. "
         "Pesquiso na internet e abro as páginas dos resultados. Leio arquivos de texto da sua pasta e crio arquivos novos. "
         "Rodo os comandos que você cadastrou. "
