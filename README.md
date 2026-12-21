@@ -37,6 +37,7 @@ ultro-assistente/
 │   ├── files.py         # escrita atômica; common.py: fuso e sanitize
 │   └── persona.md       # quem é o Ultro e como deve falar (editar não exige Python)
 ├── scripts/download-models.sh
+├── scripts/install-hooks.sh, check-share-safety.sh, git-hooks/pre-push   # trava de push (suíte + gitleaks)
 ├── scripts/setup-barra.sh   # cria .venv-barra (só para --barra)
 ├── requirements-overlay.txt
 ├── tests/               # sem rede, sem modelo e sem som
@@ -76,6 +77,8 @@ python main.py
 | `python main.py --sem-ia` | só transcreve: sem LLM, sem voz, sem chave |
 | `python main.py --check` | confere o ambiente e sai |
 | `python -m unittest` | testes (da raiz do projeto) |
+| `./scripts/install-hooks.sh` | liga o hook `pre-push` neste clone (uma vez) |
+| `./scripts/check-share-safety.sh` | prova que nenhum arquivo pessoal ou segredo está no git (o hook já roda) |
 
 Configuração no `.env` (variável já exportada no terminal vence o arquivo; valor vazio é ignorado):
 
@@ -264,6 +267,8 @@ O objetivo é validar de fora para dentro, isolando cada peça, para saber qual 
 
 **Voz frase a frase.** Uma thread sintetiza a frase N+1 enquanto outra toca a N. Frases com menos de 12 caracteres são juntadas à seguinte. Falha de voz vira aviso e o texto continua. O Piper *faber* foi escolhido em teste de escuta; o Kokoro foi descartado por RTF ~2,2 em CPU (mais lento que o tempo real). A persona manda escrever números e siglas **por extenso**, porque o TTS erra dígitos, e `clean_for_speech` desfaz frase inteira em CAIXA ALTA (modelos gratuitos faziam isso).
 
+**Hook `pre-push` (`scripts/git-hooks/pre-push`).** Antes de cada push roda a suíte e `scripts/check-share-safety.sh`, que falha se um arquivo pessoal (`.env`, `memory.md`, `tasks.md`, `comandos.txt`, `logs.txt`, `urls.txt`, `voiceid.json`, `models/`) estiver versionado **ou já tiver passado pelo histórico**, ou se o `gitleaks` achar segredo em qualquer branch. É hook local e não CI porque o `gitleaks` está na máquina, e porque o repositório guarda dado biométrico e chave que não devem nem passar por um runner. Sem `gitleaks` instalado o hook FALHA (não dá para provar que está limpo); `--skip-gitleaks` ou `git push --no-verify` pulam de propósito. O `install-hooks.sh` nunca sobrescreve um `pre-push` que já exista e respeita `core.hooksPath` e worktrees. Verificado num clone descartável: instala, acusa arquivo pessoal no histórico mesmo depois de removido, acusa um token falso, e falha sem `gitleaks`. Limite: o `gitleaks` só vê padrões conhecidos; o arquivo pessoal novo que não esteja na lista de `check-share-safety.sh` passa.
+
 **Ferramentas de desenvolvimento (`logs`, `docker`, `health`, `ports`, `gitlocal`).** Inspiradas no `git_tool`, `db_query` e `http_request` do OpenUltron, mas reescritas: as deles são chamadas pelo modelo; aqui continua valendo o gatilho local. Todas só leem. `logs.txt` e `urls.txt` (`nome falado = valor`, modelos `*.example.txt`) existem porque a fala só pode ESCOLHER entre nomes que você escreveu: unidade do systemd, caminho de log e URL nunca vêm da fala (o `journalctl` recebe a unidade validada, sem `-` no começo). O healthcheck não segue redirecionamento, ignora proxy do ambiente (para `localhost` funcionar) e nunca lê o corpo, então não precisa da trava de SSRF, que protege URLs que NÃO são suas. Logs, Docker, portas e healthcheck passam por `redact()` porque log é onde mais vaza token e senha. O Docker saiu do `system.py` para ter ferramenta própria (antes só listava os rodando). O diff do `gitlocal` usa `--stat`, com `--no-ext-diff` e `--no-textconv`: nomes e contagens, nunca linhas de código, que podem ter segredo. O banco só leitura foi proposto e NÃO foi feito: precisa de um usuário sem permissão de escrita e de decisão sobre produção. Medido em máquina real: `ss`, `docker ps -a`, `journalctl` e git responderam em menos de um segundo. Não medido: logs de arquivo grande em disco lento, e o Docker com muitos contêineres (o resumo mostra só oito).
 
 **Tavily como provedor de busca.** Pesquisado em dezembro de 2026: a Brave Search API deixou de ter plano gratuito (créditos mensais de US$ 5 e cartão obrigatório, segundo vários comparativos; a página oficial de preços não abriu na leitura), o Serper dá um crédito único, o SearXNG exige hospedar. A Tavily tem JSON simples, trechos já prontos para modelos, `basic` custa 1 crédito e aceita cadastro sem cartão (segundo terceiros). Para trocar, só `web.py` muda (`SEARCH_URL`, corpo e leitura de `results`). A leitura de página é local (e não a `/extract` da Tavily) para não gastar créditos nem enviar a URL a mais um serviço; o custo é a defesa contra SSRF acima.
@@ -283,4 +288,4 @@ O objetivo é validar de fora para dentro, isolando cada peça, para saber qual 
 - Barge-in (interromper o Ultro falando) e VAD dedicado.
 - Ruído de fundo: o microfone embutido da máquina de teste tem ruído grave forte e pode gerar texto alucinado em silêncio. Se ocorrer, filtro passa-alta (~300 Hz) e gate de energia antes do modelo, em vez de timeouts.
 - Confirmar qual string de idioma o modelo aceita (`"pt-BR"` funciona; o README do modelo cita `"en"`, `"ja"`, `"auto"`; testar `"pt"` e `"auto"`).
-- Hook de `pre-push` com `gitleaks` (existia no projeto de origem) ainda não foi portado. Se a chave vazar, revogue-a: apagar do git não a desfaz.
+- Se uma chave vazar no git, revogue-a: apagar do histórico não a desfaz.
