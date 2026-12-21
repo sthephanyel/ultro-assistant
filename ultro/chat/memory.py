@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from ultro.config import ROOT
+from ultro.core.config import ROOT
 
 MEMORY_FILE = ROOT / "memory.md"
 

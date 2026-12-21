@@ -17,8 +17,8 @@ import os
 import re
 from pathlib import Path
 
-from ultro.common import DATA_NOTE, files_dir, sanitize
-from ultro.ptnum import plain, spell
+from ultro.core.common import DATA_NOTE, files_dir, sanitize
+from ultro.core.ptnum import plain, spell
 
 log = logging.getLogger("ultro.tools.arquivos")
 

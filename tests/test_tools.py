@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 from ultro import tools
-from ultro.common import TZ, sanitize
+from ultro.core.common import TZ, sanitize
 from ultro.tools import brasil, calc, clock, github, gitlocal, packages, quotes, status, system
 
 

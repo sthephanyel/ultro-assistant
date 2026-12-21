@@ -15,7 +15,7 @@ import os
 import re
 import subprocess
 
-from ultro.ptnum import plain, spell
+from ultro.core.ptnum import plain, spell
 from ultro.tools.http import sanitize
 from ultro.tools.logs import summarize_lines
 from ultro.tools.named import pick, tokens

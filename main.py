@@ -18,25 +18,26 @@ import sys
 import threading
 import time
 
-from ultro import config
+from ultro.core import config
 
 config.load_env()  # .env -> ambiente, antes de qualquer módulo ler variáveis
 
 import numpy as np  # noqa: E402
 import sounddevice as sd  # noqa: E402
 
-from ultro import check, greetings  # noqa: E402
-from ultro.audio import asr  # noqa: E402
-from ultro.audio.tts import Voice, create_voice  # noqa: E402
-from ultro import log as ultro_log  # noqa: E402
+from ultro.core import check  # noqa: E402
+from ultro.chat import greetings  # noqa: E402
+from ultro.voice import asr  # noqa: E402
+from ultro.voice.tts import Voice, create_voice  # noqa: E402
+from ultro.core import log as ultro_log  # noqa: E402
 from ultro import tools  # noqa: E402
 from ultro import overlay  # noqa: E402
-from ultro.commands import Commands  # noqa: E402
-from ultro import voiceid  # noqa: E402
-from ultro.wake import WakeWord  # noqa: E402
-from ultro.bargein import BargeIn  # noqa: E402
+from ultro.actions.commands import Commands  # noqa: E402
+from ultro.voice import voiceid  # noqa: E402
+from ultro.voice.wake import WakeWord  # noqa: E402
+from ultro.voice.bargein import BargeIn  # noqa: E402
 from ultro.overlay.levels import level_of  # noqa: E402
-from ultro.llm import Chat, LLMError, OpenRouter, load_system  # noqa: E402
+from ultro.chat.llm import Chat, LLMError, OpenRouter, load_system  # noqa: E402
 
 CHANNELS = 1
 BLOCK_SIZE = asr.SAMPLE_RATE // 10  # blocos de 100 ms
@@ -120,7 +121,7 @@ def speak_reply(chat: Chat | None, voice: Voice | None, text: str, state: str = 
 
 
 def enable_voice_id(commands: Commands) -> voiceid.VoiceID | None:
-    """Liga o Voice ID na trava de confirmação se a voz foi cadastrada (python -m ultro.voiceid enroll)."""
+    """Liga o Voice ID na trava de confirmação se a voz foi cadastrada (python -m ultro.voice.voiceid enroll)."""
     vid = voiceid.VoiceID()
     if not vid.enrolled:
         return None

@@ -12,7 +12,7 @@ import logging
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-from ultro.config import ROOT
+from ultro.core.config import ROOT
 
 LOG_FILE = ROOT / "logs" / "ultro.log"
 

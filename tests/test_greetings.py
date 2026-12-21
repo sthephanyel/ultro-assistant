@@ -2,7 +2,7 @@ import random
 import re
 import unittest
 
-from ultro import greetings
+from ultro.chat import greetings
 
 
 class GreetingsTest(unittest.TestCase):

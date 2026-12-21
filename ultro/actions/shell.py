@@ -28,10 +28,10 @@ from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
 
-from ultro.common import sanitize
-from ultro.config import ROOT
-from ultro.gate import Gate
-from ultro.ptnum import plain, spell
+from ultro.core.common import sanitize
+from ultro.core.config import ROOT
+from ultro.actions.gate import Gate
+from ultro.core.ptnum import plain, spell
 
 log = logging.getLogger("ultro.shell")
 

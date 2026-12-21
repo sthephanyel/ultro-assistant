@@ -4,7 +4,7 @@ import unittest
 
 import numpy as np
 
-from ultro.audio.tts import SentenceSplitter, Voice, clean_for_speech
+from ultro.voice.tts import SentenceSplitter, Voice, clean_for_speech
 
 
 def split_all(*pieces: str) -> list[str]:

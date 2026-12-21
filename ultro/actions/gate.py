@@ -13,7 +13,7 @@ A regra vive AQUI, no código, e não no prompt do modelo: pedir ao modelo que
 - Sem entender: pergunta de novo uma vez e então cancela. A pergunta expira em 60 s.
 - Uma ação só roda uma vez, e uma nova proposta substitui a pendente (com aviso).
 
-- Voice ID opcional (`speaker_check`, ultro/voiceid.py): só o "sim" exige a voz do dono; "não" vale de qualquer voz. Qualquer
+- Voice ID opcional (`speaker_check`, ultro/voice/voiceid.py): só o "sim" exige a voz do dono; "não" vale de qualquer voz. Qualquer
   resultado que não seja "dono" (outra voz, pouca fala, erro, sem áudio) RECUSA e mantém a ação pendente; na 2ª recusa cancela.
 
 Use só para ações reversíveis e de baixo impacto, como anotar uma tarefa.
@@ -27,7 +27,7 @@ import time
 from dataclasses import dataclass
 from typing import Callable
 
-from ultro.ptnum import plain
+from ultro.core.ptnum import plain
 
 log = logging.getLogger("ultro.gate")
 

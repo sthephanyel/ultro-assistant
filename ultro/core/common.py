@@ -1,7 +1,7 @@
 """Utilidades compartilhadas por ultro.tools, ultro.tasks e ultro.timers.
 
 Fica fora do pacote `ultro.tools` de propósito: importar qualquer submódulo de `tools` roda o
-`__init__` dele, que importa `ultro.tasks`, e um import cruzado viraria circular.
+`__init__` dele, que importa `ultro.actions.tasks`, e um import cruzado viraria circular.
 """
 
 from __future__ import annotations

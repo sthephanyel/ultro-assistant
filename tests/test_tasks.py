@@ -6,9 +6,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from ultro.commands import Commands
-from ultro.gate import Gate
-from ultro.tasks import MAX_LENGTH, MAX_OPEN, Tasks, open_tasks, tasks_context
+from ultro.actions.commands import Commands
+from ultro.actions.gate import Gate
+from ultro.actions.tasks import MAX_LENGTH, MAX_OPEN, Tasks, open_tasks, tasks_context
 
 
 class TasksTest(unittest.TestCase):

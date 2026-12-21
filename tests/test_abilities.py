@@ -6,14 +6,14 @@ from pathlib import Path
 from unittest import mock
 
 from ultro import tools
-from ultro.abilities import ABILITIES, abilities_prompt, help_reply, is_help
-from ultro.commands import Commands
-from ultro.timers import Timers
-from ultro.gate import Gate
-from ultro.tasks import Tasks
+from ultro.actions.abilities import ABILITIES, abilities_prompt, help_reply, is_help
+from ultro.actions.commands import Commands
+from ultro.actions.timers import Timers
+from ultro.actions.gate import Gate
+from ultro.actions.tasks import Tasks
 from ultro.tools import health, logs, web
 
-COMMANDS = {"timers", "filewrite", "shell"}  # capacidades tratadas por ultro/commands.py, não por TOOLS
+COMMANDS = {"timers", "filewrite", "shell"}  # capacidades tratadas por ultro/actions/commands.py, não por TOOLS
 
 
 def _offline(*args, **kwargs):

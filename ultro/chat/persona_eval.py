@@ -1,8 +1,8 @@
 """Eval OPCIONAL da persona: pergunta ao modelo de verdade e confere se ele obedece as regras de persona.md.
 
-    python -m ultro.persona_eval                  # só mostra o plano e o tamanho do gasto (não chama nada)
-    python -m ultro.persona_eval --selftest       # confere os graders com respostas de exemplo (grátis, sem rede)
-    python -m ultro.persona_eval --executar       # chama o OpenRouter (GASTA tokens do modelo escolhido)
+    python -m ultro.chat.persona_eval                  # só mostra o plano e o tamanho do gasto (não chama nada)
+    python -m ultro.chat.persona_eval --selftest       # confere os graders com respostas de exemplo (grátis, sem rede)
+    python -m ultro.chat.persona_eval --executar       # chama o OpenRouter (GASTA tokens do modelo escolhido)
 
 NÃO faz parte da suíte (`python -m unittest`) nem do hook de push: só roda quando você manda, com `--executar`.
 Só o `--executar` usa a rede e a chave; o resto é local. Uso: depois de editar persona.md, abilities.py ou trocar
@@ -25,8 +25,8 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ultro.abilities import abilities_prompt
-from ultro.ptnum import plain
+from ultro.actions.abilities import abilities_prompt
+from ultro.core.ptnum import plain
 
 CHARS_PER_TOKEN = 3.5  # estimativa para português; NÃO é medida
 EXPECTED_OUTPUT_TOKENS = 100
@@ -202,8 +202,8 @@ def selftest(cases=CASES) -> list[str]:
 
 def build_system(memory: str = "") -> str:
     """O prompt de sistema real (persona + capacidades [+ memória do caso]), sem tocar no seu memory.md."""
-    from ultro.llm import load_persona
-    from ultro.memory import memory_block
+    from ultro.chat.llm import load_persona
+    from ultro.chat.memory import memory_block
     with tempfile.TemporaryDirectory() as tmp:
         file = Path(tmp) / "memory.md"
         if memory:
@@ -243,7 +243,7 @@ class Outcome:
 
 def run(cases: list[Case], runs: int, backend, out=print) -> list[Outcome]:
     """Chama o modelo `runs` vezes por caso. `backend.stream(system, messages)` é o do OpenRouter."""
-    from ultro.llm import LLMError
+    from ultro.chat.llm import LLMError
     outcomes, consecutive_errors = [], 0
     for case in cases:
         outcome = Outcome(case)
@@ -285,7 +285,7 @@ def report(outcomes: list[Outcome], out=print) -> int:
 
 
 def main(argv=None, backend=None, out=print) -> int:
-    parser = argparse.ArgumentParser(prog="python -m ultro.persona_eval", description="Eval opcional da persona (veja o topo do arquivo).")
+    parser = argparse.ArgumentParser(prog="python -m ultro.chat.persona_eval", description="Eval opcional da persona (veja o topo do arquivo).")
     parser.add_argument("--executar", action="store_true", help="chama o OpenRouter de verdade (GASTA tokens)")
     parser.add_argument("--selftest", action="store_true", help="confere os graders sem rede e sem gasto")
     parser.add_argument("--runs", type=int, default=1, help="execuções por caso (padrão 1)")
@@ -308,20 +308,20 @@ def main(argv=None, backend=None, out=print) -> int:
     plan = (f"{len(cases)} caso(s) x {args.runs} execução(ões) = {calls} chamada(s); cerca de {tokens_in} tokens de entrada e "
             f"{tokens_out} de saída (estimativa por tamanho do texto, não medida). Custo = tokens x preço do modelo no OpenRouter.")
     if not args.executar:
-        out(f"Plano: {plan}\nNada foi chamado. Para rodar de verdade: python -m ultro.persona_eval --executar")
+        out(f"Plano: {plan}\nNada foi chamado. Para rodar de verdade: python -m ultro.chat.persona_eval --executar")
         return 0
     if calls > args.max_chamadas:
         out(f"{calls} chamadas passam do teto de {args.max_chamadas}. Reduza --runs/--caso ou suba --max-chamadas de propósito.")
         return 2
 
     if backend is None:
-        from ultro import config
+        from ultro.core import config
         config.load_env()
         import os
         if not os.environ.get("OPENROUTER_API_KEY"):
             out("OPENROUTER_API_KEY ausente (defina no .env ou no terminal).")
             return 2
-        from ultro.llm import OpenRouter
+        from ultro.chat.llm import OpenRouter
         backend = OpenRouter()
         out(f"Modelo: {backend.model}")
     out(f"Rodando: {plan}")

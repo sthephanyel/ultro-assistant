@@ -8,8 +8,8 @@ from __future__ import annotations
 import re
 from datetime import date, datetime
 
-from ultro.common import TZ
-from ultro.ptnum import plain, words_to_digits
+from ultro.core.common import TZ
+from ultro.core.ptnum import plain, words_to_digits
 
 _TRIGGER = re.compile(
     r"que horas|horas sao|que hora e|\bhora certa|que dia|que data|data de hoje|dia da semana|dia de hoje"

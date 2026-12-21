@@ -4,8 +4,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from ultro import memory
-from ultro.llm import load_system, PERSONA_FILE
+from ultro.chat import memory
+from ultro.chat.llm import load_system, PERSONA_FILE
 
 
 class MemoryTest(unittest.TestCase):

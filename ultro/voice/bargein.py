@@ -19,7 +19,7 @@ import os
 import re
 from dataclasses import dataclass
 
-from ultro.ptnum import plain
+from ultro.core.ptnum import plain
 
 ENV = "ULTRO_BARGE_IN"
 MIN_WORDS = 3

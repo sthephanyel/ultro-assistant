@@ -2,7 +2,7 @@
 
 import unittest
 
-from ultro.gate import Gate
+from ultro.actions.gate import Gate
 
 
 class FakeClock:

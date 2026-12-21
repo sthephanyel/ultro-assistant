@@ -25,7 +25,7 @@ import os
 import re
 import time
 
-from ultro.ptnum import plain
+from ultro.core.ptnum import plain
 
 DEFAULT_ALIASES = ("ultro", "ultron", "outro", "otro")
 LEAD = ("ei", "e", "oi", "ola", "ok", "hey", "foi", "eh")  # ruído antes do nome ("Ei Ultro" saiu como "E outro")

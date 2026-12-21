@@ -28,8 +28,8 @@ import urllib.parse
 import urllib.request
 from html.parser import HTMLParser
 
-from ultro.common import DATA_NOTE, sanitize
-from ultro.ptnum import plain, spell, words_to_digits
+from ultro.core.common import DATA_NOTE, sanitize
+from ultro.core.ptnum import plain, spell, words_to_digits
 from ultro.tools.http import post_json, unavailable
 
 log = logging.getLogger("ultro.tools.web")

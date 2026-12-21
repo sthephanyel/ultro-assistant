@@ -2,7 +2,7 @@
 
 import unittest
 
-from ultro.timers import MAX_ACTIVE, POMODORO, Timers
+from ultro.actions.timers import MAX_ACTIVE, POMODORO, Timers
 
 
 class FakeClock:

@@ -17,8 +17,8 @@ import re
 import subprocess
 from pathlib import Path
 
-from ultro.config import ROOT
-from ultro.ptnum import plain
+from ultro.core.config import ROOT
+from ultro.core.ptnum import plain
 from ultro.tools.http import sanitize
 
 log = logging.getLogger("ultro.git")

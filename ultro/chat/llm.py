@@ -22,10 +22,10 @@ import urllib.request
 from pathlib import Path
 from typing import Callable, Iterator
 
-from ultro.abilities import abilities_prompt
-from ultro.config import ROOT
-from ultro.memory import MEMORY_FILE, memory_block
-from ultro.redact import redact
+from ultro.actions.abilities import abilities_prompt
+from ultro.core.config import ROOT
+from ultro.chat.memory import MEMORY_FILE, memory_block
+from ultro.core.redact import redact
 
 URL = "https://openrouter.ai/api/v1/chat/completions"
 DEFAULT_MODEL = "anthropic/claude-haiku-5.5"
@@ -44,7 +44,7 @@ MAX_MESSAGES = 20
 
 log = logging.getLogger("ultro.llm")
 
-PERSONA_FILE = Path(__file__).resolve().parent / "persona.md"
+PERSONA_FILE = Path(__file__).resolve().parent.parent / "core" / "persona.md"
 SYSTEM_MARK = "[sistema]"  # abre as respostas que o código falou (ver Chat.remember)
 
 

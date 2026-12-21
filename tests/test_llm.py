@@ -7,7 +7,7 @@ import unittest
 import urllib.error
 from unittest import mock
 
-from ultro.llm import Chat, LLMError, OpenRouter
+from ultro.chat.llm import Chat, LLMError, OpenRouter
 
 
 def sse(*texts: str, extra: list[str] | None = None) -> list[bytes]:

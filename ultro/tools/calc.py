@@ -14,7 +14,7 @@ import operator
 import re
 from datetime import datetime, timezone
 
-from ultro.ptnum import plain, words_to_digits
+from ultro.core.ptnum import plain, words_to_digits
 from ultro.tools.clock import TZ
 
 MAX_EXPR = 120

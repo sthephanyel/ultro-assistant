@@ -13,7 +13,7 @@ import urllib.error
 import urllib.request
 from datetime import date, datetime
 
-from ultro.ptnum import plain, words_to_digits
+from ultro.core.ptnum import plain, words_to_digits
 from ultro.tools.clock import TZ
 from ultro.tools.http import DATA_NOTE, get_json, sanitize, unavailable
 

@@ -1,7 +1,7 @@
 """Tarefas em `tasks.md` (lista de checagem em markdown, fora do git).
 
 - Ler ("quais são minhas tarefas?") é só leitura e entra como bloco de dados (`tasks_context`).
-- Escrever (anotar, concluir) passa pela TRAVA de confirmação por voz (ultro/gate.py).
+- Escrever (anotar, concluir) passa pela TRAVA de confirmação por voz (ultro/actions/gate.py).
 
 Válvulas de segurança de escrita:
 - o texto lido em voz alta é exatamente o gravado, e só grava depois do "sim, pode ir";
@@ -18,11 +18,11 @@ import re
 from datetime import datetime
 from pathlib import Path
 
-from ultro.common import DATA_NOTE, TZ, sanitize
-from ultro.config import ROOT
-from ultro.files import atomic_write
-from ultro.gate import Gate
-from ultro.ptnum import plain, spell, words_to_digits
+from ultro.core.common import DATA_NOTE, TZ, sanitize
+from ultro.core.config import ROOT
+from ultro.actions.files import atomic_write
+from ultro.actions.gate import Gate
+from ultro.core.ptnum import plain, spell, words_to_digits
 
 log = logging.getLogger("ultro.tasks")
 

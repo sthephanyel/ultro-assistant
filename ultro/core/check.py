@@ -14,10 +14,11 @@ import os
 import stat
 from pathlib import Path
 
-from ultro.audio import asr, tts
-from ultro import config
-from ultro import llm, memory
-from ultro import bargein, shell, voiceid
+from ultro.voice import asr, tts
+from ultro.core import config
+from ultro.chat import llm, memory
+from ultro.voice import bargein, voiceid
+from ultro.actions import shell
 from ultro.tools import arquivos, gitlocal, health, logs, named
 
 OK, WARN, MISSING = "ok", "aviso", "falta"
@@ -98,11 +99,11 @@ def check_barge_in(env):
 def check_voice_id(profile: Path = voiceid.PROFILE, model: Path = voiceid.MODEL):
     """Opcional. Cadastrado sem o modelo = TODA confirmação é recusada (falha fechada), então isso bloqueia."""
     if not Path(profile).is_file():
-        return (OK, "Voice ID", "não cadastrado (opcional; só a sua voz confirmaria ações): python -m ultro.voiceid enroll")
+        return (OK, "Voice ID", "não cadastrado (opcional; só a sua voz confirmaria ações): python -m ultro.voice.voiceid enroll")
     if not Path(model).is_file():
         return (MISSING, "Voice ID", f"voz cadastrada, mas falta o modelo {Path(model).name}: toda confirmação seria recusada. "
-                "Rode ./scripts/download-models.sh voz-id (ou apague o cadastro: python -m ultro.voiceid forget)")
-    return (OK, "Voice ID", f"voz cadastrada, limiar {voiceid.VoiceID(profile=profile).threshold:.2f} (não calibrado: python -m ultro.voiceid test)")
+                "Rode ./scripts/download-models.sh voz-id (ou apague o cadastro: python -m ultro.voice.voiceid forget)")
+    return (OK, "Voice ID", f"voz cadastrada, limiar {voiceid.VoiceID(profile=profile).threshold:.2f} (não calibrado: python -m ultro.voice.voiceid test)")
 
 
 def check_files(name: str, files, severity: str, hint: str):

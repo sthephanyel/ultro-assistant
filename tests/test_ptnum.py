@@ -2,7 +2,7 @@
 
 import unittest
 
-from ultro.ptnum import plain, spell, spell_duration, words_to_digits
+from ultro.core.ptnum import plain, spell, spell_duration, words_to_digits
 
 
 class WordsToDigitsTest(unittest.TestCase):
