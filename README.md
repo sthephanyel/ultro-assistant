@@ -34,6 +34,7 @@ ultro-assistente/
 │   ├── redact.py        # tira segredos, CPF e cartão dos blocos antes de ir ao modelo
 │   ├── voiceid.py       # Voice ID: só a sua voz confirma ações (python -m ultro.voiceid)
 │   ├── wake.py          # palavra de ativação (opcional)
+│   ├── greetings.py     # saudações faladas ao iniciar (uma sorteada)
 │   ├── persona_eval.py  # eval OPCIONAL da persona contra o modelo real (python -m ultro.persona_eval)
 │   ├── files.py         # escrita atômica; common.py: fuso e sanitize
 │   └── persona.md       # quem é o Ultro e como deve falar (editar não exige Python)
@@ -247,7 +248,7 @@ O objetivo é validar de fora para dentro, isolando cada peça, para saber qual 
 2. **`python main.py --check`**: confere sem carregar modelo nem chamar a API: `.env` (existe, `chmod 600`), arquivos do modelo ASR, versão do sherpa-onnx, microfone e alto-falante, chave, persona, tamanho da memória, GitHub, repositórios git e modelo de voz. Sai com código 1 se algo **impede** de rodar; "aviso" não bloqueia (ex.: sem voz). Nunca imprime o valor da chave. Respeita `--sem-ia` e `--sem-voz`.
 3. **`python main.py --sem-ia`**: microfone + reconhecimento isolados da LLM. Foi assim que se depurou travamento e texto parcial.
 4. **`python main.py --sem-voz`**: acrescenta a LLM, ainda sem a voz.
-5. **`python main.py`**: fluxo completo. Ao iniciar, o Ultro diz "Às ordens, senhor. Pode falar." **sem chamar a LLM**: gasta zero cota e serve de teste imediato da voz e do áudio de saída (se falhar, aparece `[aviso] Falha na voz`).
+5. **`python main.py`**: fluxo completo. Ao iniciar, o Ultro diz uma saudação sorteada de `ultro/greetings.py` (por exemplo "Às ordens, senhor. Pode falar."; não há arquivo de áudio, o texto é sintetizado pela voz local a cada início) **sem chamar a LLM**: gasta zero cota e serve de teste imediato da voz e do áudio de saída (se falhar, aparece `[aviso] Falha na voz`).
 
 **Já validado nesta cópia** (sem microfone nem alto-falante): testes passando; `--check` correto (acusa a chave ausente); a voz real gerou áudio e o reconhecedor real transcreveu esse áudio em pt-BR ("Tudo bem hoje o dia está muito bonito", perdendo o "Olá" inicial); o fluxo de resposta com LLM falsa, inclusive o erro HTTP.
 
