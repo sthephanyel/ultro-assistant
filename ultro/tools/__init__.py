@@ -23,9 +23,13 @@ from ultro.tools.arquivos import arquivos_context
 from ultro.tools.brasil import brasil_context
 from ultro.tools.calc import calc_context
 from ultro.tools.clock import clock_context
+from ultro.tools.docker import docker_context
 from ultro.tools.github import github_context
 from ultro.tools.gitlocal import gitlocal_context
+from ultro.tools.health import health_context
+from ultro.tools.logs import logs_context
 from ultro.tools.packages import packages_context
+from ultro.tools.ports import ports_context
 from ultro.tools.quotes import quotes_context
 from ultro.tools.status import status_context
 from ultro.tools.system import system_context
@@ -38,13 +42,14 @@ TOOLS = (
     ("clock", clock_context), ("calc", calc_context), ("weather", weather_context), ("quotes", quotes_context),
     ("brasil", brasil_context), ("packages", packages_context), ("status", status_context),
     ("github", github_context), ("gitlocal", gitlocal_context), ("system", system_context),
-    ("tasks", tasks_context),
+    ("tasks", tasks_context), ("docker", docker_context), ("ports", ports_context), ("health", health_context),
+    ("logs", logs_context),
     # por último: são os blocos maiores (até ~1500 caracteres); com MAX_BLOCKS cheio, os menores têm prioridade
     ("files", arquivos_context), ("websearch", websearch_context), ("webfetch", webfetch_context),
 )
 # Blocos com conteúdo de fora ou do seu disco passam por redact() antes de ir ao modelo. Ficam de fora: calc (um resultado de
 # 16 dígitos passaria no Luhn por acaso), brasil (o CNPJ é o que você pediu) e as consultas de número, clima e hora.
-REDACTED = frozenset({"websearch", "webfetch", "files", "github", "gitlocal", "system", "tasks"})
+REDACTED = frozenset({"websearch", "webfetch", "files", "github", "gitlocal", "system", "tasks", "docker", "ports", "health", "logs"})
 MAX_BLOCKS = 3
 MAX_CHARS = 3000
 

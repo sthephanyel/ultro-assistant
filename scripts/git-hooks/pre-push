@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Hook pre-push do Ultro: roda a suíte e a checagem de segurança antes de cada push.
+# Instalado por scripts/install-hooks.sh. Pular numa emergência: git push --no-verify.
+set -euo pipefail
+
+cd -- "$(git rev-parse --show-toplevel)"
+
+python=.venv/bin/python
+[[ -x $python ]] || python=python3
+
+"$python" -m unittest
+./scripts/check-share-safety.sh

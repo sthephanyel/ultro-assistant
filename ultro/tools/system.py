@@ -1,28 +1,22 @@
-"""Estado da máquina: memória, CPU, disco, bateria, uptime e contêineres Docker. Só leitura.
+"""Estado da máquina: memória, CPU, disco, bateria e uptime. Só leitura, lendo /proc e /sys (Linux).
 
-Lê /proc e /sys (Linux) e, só se a fala citar Docker, roda `docker ps` com argumentos
-fixos, sem shell e com prazo curto.
+O Docker tem ferramenta própria (ultro/tools/docker.py).
 """
 
 from __future__ import annotations
 
-import logging
 import os
 import re
 import shutil
-import subprocess
 from pathlib import Path
 
 from ultro.ptnum import plain, spell
 
-log = logging.getLogger("ultro.system")
-
 _TRIGGER = re.compile(
     r"como esta (o |a |meu |minha )*(computador|maquina|pc|sistema|notebook|servidor)|memoria ram|uso de memoria"
     r"|memoria do (computador|sistema|pc)|\bcpu\b|processador|espaco (em|no|do) disco|\bdisco\b|bateria"
-    r"|\buptime\b|ligado ha|esta ligado|docker|conteiner|container"
+    r"|\buptime\b|ligado ha|esta ligado"
 )
-_DOCKER = re.compile(r"docker|conteiner|container")
 
 
 def _meminfo(proc: Path) -> str | None:
@@ -74,28 +68,10 @@ def _battery(sys_dir: Path) -> str | None:
     return None
 
 
-def _docker(run=subprocess.run) -> str:
-    try:
-        result = run(["docker", "ps", "--format", "{{.Names}}: {{.Status}}"], capture_output=True, text=True,
-                     timeout=3, shell=False, env={"PATH": os.environ.get("PATH", "")})
-    except (OSError, subprocess.SubprocessError) as exc:
-        log.warning("docker indisponível: %r", exc)
-        return "docker: não consegui consultar"
-    if result.returncode != 0:
-        return "docker: não consegui consultar (o serviço pode estar parado)"
-    lines = [re.sub(r"[\[\]]", "", l)[:80] for l in result.stdout.splitlines() if l.strip()]
-    if not lines:
-        return "docker: nenhum contêiner rodando"
-    return f"docker: {len(lines)} contêiner(es) rodando: " + "; ".join(lines[:8])
-
-
-def system_context(text: str, proc: Path = Path("/proc"), sys_dir: Path = Path("/sys/class/power_supply"),
-                   run=subprocess.run) -> str:
+def system_context(text: str, proc: Path = Path("/proc"), sys_dir: Path = Path("/sys/class/power_supply")) -> str:
     words = plain(text)
     if not _TRIGGER.search(words):
         return ""
-    if _DOCKER.search(words):
-        return f"[Estado da máquina: {_docker(run)}. (dados do sistema, números por extenso)]"
     parts = [p for p in (_meminfo(proc), _load(proc), _disk(), _uptime(proc), _battery(sys_dir)) if p]
     if not parts:
         return "[Não consegui ler o estado da máquina agora. Diga isso e não invente números.]"

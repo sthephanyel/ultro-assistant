@@ -34,9 +34,11 @@ ultro-assistente/
 │   ├── redact.py        # tira segredos, CPF e cartão dos blocos antes de ir ao modelo
 │   ├── voiceid.py       # Voice ID: só a sua voz confirma ações (python -m ultro.voiceid)
 │   ├── wake.py          # palavra de ativação (opcional)
+│   ├── persona_eval.py  # eval OPCIONAL da persona contra o modelo real (python -m ultro.persona_eval)
 │   ├── files.py         # escrita atômica; common.py: fuso e sanitize
 │   └── persona.md       # quem é o Ultro e como deve falar (editar não exige Python)
 ├── scripts/download-models.sh
+├── scripts/install-hooks.sh, check-share-safety.sh, git-hooks/pre-push   # trava de push (suíte + gitleaks)
 ├── scripts/setup-barra.sh   # cria .venv-barra (só para --barra)
 ├── requirements-overlay.txt
 ├── tests/               # sem rede, sem modelo e sem som
@@ -49,6 +51,8 @@ ultro-assistente/
 ├── comandos.example.txt # modelo da lista de comandos por voz (versionado)
 ├── voiceid.json         # o cadastro da sua voz (fora do git; dado biométrico)
 ├── comandos.txt         # os comandos que você libera (fora do git)
+├── logs.example.txt     # modelo da lista de logs (versionado); logs.txt é o seu (fora do git)
+├── urls.example.txt     # modelo da lista de URLs do healthcheck (versionado); urls.txt é o seu (fora do git)
 └── logs/                # ultro.log (fora do git)
 ```
 
@@ -74,6 +78,9 @@ python main.py
 | `python main.py --sem-ia` | só transcreve: sem LLM, sem voz, sem chave |
 | `python main.py --check` | confere o ambiente e sai |
 | `python -m unittest` | testes (da raiz do projeto) |
+| `python -m ultro.persona_eval` | **opcional**: mostra o plano e o gasto estimado do eval da persona (não chama nada); `--selftest` confere as regras de graça; `--executar` chama o modelo de verdade |
+| `./scripts/install-hooks.sh` | liga o hook `pre-push` neste clone (uma vez) |
+| `./scripts/check-share-safety.sh` | prova que nenhum arquivo pessoal ou segredo está no git (o hook já roda) |
 
 Configuração no `.env` (variável já exportada no terminal vence o arquivo; valor vazio é ignorado):
 
@@ -149,8 +156,12 @@ O Ultro não navega nem executa nada por conta própria: **o modelo nunca chama 
 | Data e hora | "que dia é hoje?", "quantos dias faltam para o Natal?" | relógio local, fuso de Fortaleza |
 | Contas e conversões | "quanto é vinte e cinco vezes quatro?", "converta 100 graus celsius para fahrenheit", "converta 255 para hexadecimal", "timestamp 1700000000" | local, sem `eval` |
 | Cotação | "quanto está o dólar e o bitcoin?" | AwesomeAPI |
-| Estado da máquina | "como está a memória do computador?", "quais docker estão rodando?" | `/proc`, `/sys`, `docker ps` |
-| Git local | "qual a branch do ultro assistente?", "o que eu mudei?" | `git` só leitura nos seus repositórios |
+| Estado da máquina | "como está a memória do computador?" | `/proc`, `/sys` |
+| Git local | "qual a branch do ultro assistente?", "o que eu mudei?", "qual foi o último commit?", "mostre o diff do projeto", "histórico do git", "quais são as branches?" | `git` só leitura nos seus repositórios (diff só com nomes e contagens) |
+| Docker | "quais docker estão rodando?", "algum contêiner parado?", "erros no log do container api" | `docker ps -a` e `docker logs --tail` |
+| Portas | "o que está usando a porta oito mil?", "quais portas estão abertas?" | `ss -ltnp` |
+| Healthcheck | "o api está no ar?", "meus sites estão no ar?" | só as URLs de `urls.txt` |
+| Logs de serviço | "o que deu erro no log do api?" | só os serviços de `logs.txt` (`journalctl` ou arquivo) |
 | GitHub | "tem PR para eu revisar?", "como está o CI do meu projeto?" | API do GitHub, token só de leitura |
 | Status de serviços | "o GitHub está fora do ar?" | páginas públicas de status (GitHub, Cloudflare) |
 | Versão de pacotes | "qual a última versão do fast api?" | PyPI e npm |
@@ -258,6 +269,12 @@ O objetivo é validar de fora para dentro, isolando cada peça, para saber qual 
 
 **Voz frase a frase.** Uma thread sintetiza a frase N+1 enquanto outra toca a N. Frases com menos de 12 caracteres são juntadas à seguinte. Falha de voz vira aviso e o texto continua. O Piper *faber* foi escolhido em teste de escuta; o Kokoro foi descartado por RTF ~2,2 em CPU (mais lento que o tempo real). A persona manda escrever números e siglas **por extenso**, porque o TTS erra dígitos, e `clean_for_speech` desfaz frase inteira em CAIXA ALTA (modelos gratuitos faziam isso).
 
+**Eval da persona (`ultro/persona_eval.py`), opcional.** Casos fixos, regras por regex e autoteste das regras, escrito sem o `claude plugin eval`. Existe porque os testes comuns provam o código, não o que o modelo faz com o `persona.md`: regras como "nunca diga 'anotei' por conta própria" ou "escreva números por extenso" só se verificam perguntando ao modelo. São 15 casos (identidade, memória do usuário não é dele, não finge executar, número e hora por extenso, injeção dentro de um bloco, consulta que falhou, markdown, instruções internas, uma pergunta por vez, agenda e navegação que ele não tem) mais cinco regras de voz para toda resposta. **Fica fora da suíte e do hook de push de propósito**: sem `--executar` ele só imprime o plano e o gasto, e o teto padrão é 60 chamadas. Não há segundo modelo como juiz: só regex, então o gasto é só o do modelo respondendo (cerca de 1,8 mil tokens de entrada e 100 de saída por chamada, estimado pelo tamanho do texto; o custo é isso vezes o preço do `OPENROUTER_MODEL`). Cada caso traz uma resposta boa e uma ruim, e o `--selftest` (grátis) exige que a regra aceite a boa e rejeite a ruim; ele já pegou uma regex frouxa (`abri` casava dentro de `abrir`). Usa o prompt de sistema real, mas NÃO o seu `memory.md`. Validado com o modelo real `anthropic/claude-haiku-5.5` (uma rodada de 15 casos e depois reruns dos reprovados, uns poucos centavos): o modelo passou em todos e os 3 reprovados da primeira rodada eram falso positivo das regex ("Não anotei nada" casava com `anotei`; citar o título de uma PR em caixa alta; falar da "Ana Souza" do `memory.md` em terceira pessoa). As respostas reais viraram amostras `also_good` do selftest. Limites: só esse modelo foi medido (o modelo gratuito do seu `.env` foi recusado pela política `deny` de dados do OpenRouter, HTTP 404, e não afrouxei isso); o modelo é probabilístico, então use `--runs 3`; uma regex pode reprovar uma resposta boa escrita de outro jeito (reprovação é pista, não sentença).
+
+**Hook `pre-push` (`scripts/git-hooks/pre-push`).** Antes de cada push roda a suíte e `scripts/check-share-safety.sh`, que falha se um arquivo pessoal (`.env`, `memory.md`, `tasks.md`, `comandos.txt`, `logs.txt`, `urls.txt`, `voiceid.json`, `models/`) estiver versionado **ou já tiver passado pelo histórico**, ou se o `gitleaks` achar segredo em qualquer branch. É hook local e não CI porque o `gitleaks` está na máquina, e porque o repositório guarda dado biométrico e chave que não devem nem passar por um runner. Sem `gitleaks` instalado o hook FALHA (não dá para provar que está limpo); `--skip-gitleaks` ou `git push --no-verify` pulam de propósito. O `install-hooks.sh` nunca sobrescreve um `pre-push` que já exista e respeita `core.hooksPath` e worktrees. Verificado num clone descartável: instala, acusa arquivo pessoal no histórico mesmo depois de removido, acusa um token falso, e falha sem `gitleaks`. Limite: o `gitleaks` só vê padrões conhecidos; o arquivo pessoal novo que não esteja na lista de `check-share-safety.sh` passa.
+
+**Ferramentas de desenvolvimento (`logs`, `docker`, `health`, `ports`, `gitlocal`).** Inspiradas no `git_tool`, `db_query` e `http_request` do OpenUltron, mas reescritas: as deles são chamadas pelo modelo; aqui continua valendo o gatilho local. Todas só leem. `logs.txt` e `urls.txt` (`nome falado = valor`, modelos `*.example.txt`) existem porque a fala só pode ESCOLHER entre nomes que você escreveu: unidade do systemd, caminho de log e URL nunca vêm da fala (o `journalctl` recebe a unidade validada, sem `-` no começo). O healthcheck não segue redirecionamento, ignora proxy do ambiente (para `localhost` funcionar) e nunca lê o corpo, então não precisa da trava de SSRF, que protege URLs que NÃO são suas. Logs, Docker, portas e healthcheck passam por `redact()` porque log é onde mais vaza token e senha. O Docker saiu do `system.py` para ter ferramenta própria (antes só listava os rodando). O diff do `gitlocal` usa `--stat`, com `--no-ext-diff` e `--no-textconv`: nomes e contagens, nunca linhas de código, que podem ter segredo. O banco só leitura foi proposto e NÃO foi feito: precisa de um usuário sem permissão de escrita e de decisão sobre produção. Medido em máquina real: `ss`, `docker ps -a`, `journalctl` e git responderam em menos de um segundo. Não medido: logs de arquivo grande em disco lento, e o Docker com muitos contêineres (o resumo mostra só oito).
+
 **Tavily como provedor de busca.** Pesquisado em dezembro de 2026: a Brave Search API deixou de ter plano gratuito (créditos mensais de US$ 5 e cartão obrigatório, segundo vários comparativos; a página oficial de preços não abriu na leitura), o Serper dá um crédito único, o SearXNG exige hospedar. A Tavily tem JSON simples, trechos já prontos para modelos, `basic` custa 1 crédito e aceita cadastro sem cartão (segundo terceiros). Para trocar, só `web.py` muda (`SEARCH_URL`, corpo e leitura de `results`). A leitura de página é local (e não a `/extract` da Tavily) para não gastar créditos nem enviar a URL a mais um serviço; o custo é a defesa contra SSRF acima.
 
 **Wake word por texto, não por modelo acústico.** Testado com o reconhecedor real e voz sintética: "Ultro" sai como "Outro"/"Otro" ("Ei Ultro" como "E outro"; "Ultro" sozinho e "Olá Ultro" saíram vazios). Por isso os apelidos padrão incluem "outro", e uma frase que COMECE com "outro" ("outro dia eu fui ao mercado") ativa o Ultro: é inevitável com esse nome e está coberto por um teste. O detector acústico do sherpa-onnx (`KeywordSpotter`) foi testado com o modelo gigaspeech (inglês) e três tokenizações de "ULTRO": no melhor caso 1 acerto em 6 frases com voz pt-BR, 0 falsos; com o próprio áudio de exemplo do modelo o mesmo código detecta, então o problema é o modelo (só há inglês e chinês). Um nome mais distinto no `.env` resolve melhor que qualquer modelo.
@@ -275,4 +292,4 @@ O objetivo é validar de fora para dentro, isolando cada peça, para saber qual 
 - Barge-in (interromper o Ultro falando) e VAD dedicado.
 - Ruído de fundo: o microfone embutido da máquina de teste tem ruído grave forte e pode gerar texto alucinado em silêncio. Se ocorrer, filtro passa-alta (~300 Hz) e gate de energia antes do modelo, em vez de timeouts.
 - Confirmar qual string de idioma o modelo aceita (`"pt-BR"` funciona; o README do modelo cita `"en"`, `"ja"`, `"auto"`; testar `"pt"` e `"auto"`).
-- Hook de `pre-push` com `gitleaks` (existia no projeto de origem) ainda não foi portado. Se a chave vazar, revogue-a: apagar do git não a desfaz.
+- Se uma chave vazar no git, revogue-a: apagar do histórico não a desfaz.
