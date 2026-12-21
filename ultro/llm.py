@@ -25,6 +25,7 @@ from typing import Callable, Iterator
 from ultro.abilities import abilities_prompt
 from ultro.config import ROOT
 from ultro.memory import MEMORY_FILE, memory_block
+from ultro.redact import redact
 
 URL = "https://openrouter.ai/api/v1/chat/completions"
 DEFAULT_MODEL = "anthropic/claude-haiku-5.5"
@@ -44,6 +45,7 @@ MAX_MESSAGES = 20
 log = logging.getLogger("ultro.llm")
 
 PERSONA_FILE = Path(__file__).resolve().parent / "persona.md"
+SYSTEM_MARK = "[sistema]"  # abre as respostas que o código falou (ver Chat.remember)
 
 
 class LLMError(Exception):
@@ -181,6 +183,17 @@ class Chat:
         # histórico nem no prompt de sistema, para o prefixo continuar estável.
         self.context_for = context_for
         self.history: list[dict] = []
+
+    def remember(self, user_text: str, spoken: str) -> None:
+        """Guarda uma troca resolvida pelo código (timer, tarefa, comando, confirmação), sem passar pela LLM.
+
+        Sem isto o modelo não sabe o que acabou de acontecer ("qual foi o aviso?" depois de um comando). A resposta entra
+        marcada com [sistema], para ele distinguir do que ele mesmo disse (ver persona.md), e sem segredos.
+        """
+        if self.history and self.history[-1]["role"] == "user":
+            return  # uma resposta da LLM está em andamento: não quebrar a alternância usuário/assistente
+        self.history.append({"role": "user", "content": user_text})
+        self.history.append({"role": "assistant", "content": f"{SYSTEM_MARK} {redact(spoken)}"})
 
     def _window(self) -> list[dict]:
         """Últimas mensagens, sempre começando por uma fala do usuário."""

@@ -34,6 +34,8 @@ ABILITIES: dict[str, tuple[str, tuple[str, ...]]] = {
     "ports": ("dizer o que está escutando em uma porta ou quais portas estão abertas",
               ("o que está usando a porta oito mil?", "quais portas estão abertas?")),
     "health": ("dizer se um site ou serviço que você cadastrou em urls.txt está no ar", ("meus sites estão no ar?",)),
+    "lastcmd": ("dizer a saída, o aviso ou o erro do último comando cadastrado que você rodou, e quais comandos rodou",
+                ("qual foi a saída do último comando?", "quais comandos eu rodei?")),
     "logs": ("mostrar os erros recentes no log de um serviço que você cadastrou em logs.txt", ("o que deu erro no log do api?",)),
     "tasks": ("ler a lista de tarefas, anotar uma tarefa e concluir uma pelo número, com confirmação por voz",
               ("quais são as minhas tarefas?", "anote a tarefa comprar pão")),
@@ -84,7 +86,7 @@ def help_reply() -> str:
         "Para desenvolvimento, digo os contêineres Docker, as portas abertas, se os seus serviços estão no ar e os erros nos logs deles. "
         "Guardo suas tarefas e crio timers, lembretes e Pomodoro. "
         "Pesquiso na internet e abro as páginas dos resultados. Leio arquivos de texto da sua pasta e crio arquivos novos. "
-        "Rodo os comandos que você cadastrou. "
+        "Rodo os comandos que você cadastrou e lembro a saída deles. "
         "Basta pedir naturalmente, por exemplo: faça um timer de cinco minutos. "
         "Só executo o que está nessa lista, nunca apago nem edito arquivos, e só anoto, crio ou rodo algo depois da sua confirmação."
     )

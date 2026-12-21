@@ -242,6 +242,7 @@ def run(use_ai: bool, use_voice: bool, use_bar: bool = False) -> None:
                         # comando local (timer, tarefa, confirmação) ou conversa com a LLM
                         spoken = commands.handle(request, heard)
                         if spoken is not None:
+                            chat.remember(request, spoken)  # a LLM passa a saber o que o código acabou de fazer
                             start_reply(None, spoken)
                         else:
                             start_reply(chat, request)

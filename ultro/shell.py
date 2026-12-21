@@ -10,7 +10,9 @@ Válvulas (o ponto mais perigoso do Ultro, por isso é o mais restrito):
 - sempre pela confirmação por voz, que lê o nome do comando antes de rodar;
 - pasta de trabalho fixa (a do projeto), ambiente mínimo (sem as suas chaves), limite de TIMEOUT segundos, e o grupo
   inteiro de processos é encerrado no limite;
-- só o resultado (sucesso ou falha e a última linha da saída) é falado.
+- só o resultado (sucesso ou falha e a última linha da saída) é falado. A saída completa (até MAX_LINES linhas, sem
+  códigos de cor) fica só na memória do programa, nas últimas KEEP execuções, para a ferramenta `lastcmd`
+  (ultro/tools/lastcmd.py) responder "qual foi o aviso do comando?"; nada vai a disco.
 """
 
 from __future__ import annotations
@@ -21,6 +23,9 @@ import re
 import shlex
 import signal
 import subprocess
+import time
+from collections import deque
+from dataclasses import dataclass
 from pathlib import Path
 
 from ultro.common import sanitize
@@ -60,7 +65,43 @@ def load_allowed(path: Path) -> dict[str, tuple[str, list[str]]]:
     return allowed
 
 
-def run_command(argv: list[str], cwd: Path = ROOT, timeout: float = TIMEOUT) -> str:
+KEEP = 5
+MAX_LINES = 30
+_ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+
+
+@dataclass(frozen=True)
+class Run:
+    name: str
+    when: float
+    status: str  # "terminou sem erro", "falhou com código três"...
+    lines: tuple[str, ...]
+
+
+class RunLog:
+    """Últimas execuções de comandos cadastrados, só em memória (some ao fechar o Ultro)."""
+
+    def __init__(self, keep: int = KEEP, clock=time.time) -> None:
+        self._runs: deque[Run] = deque(maxlen=keep)
+        self._clock = clock
+
+    def add(self, name: str, status: str, output: str = "") -> None:
+        lines = [sanitize(_ANSI.sub("", ln), 160) for ln in (output or "").splitlines() if ln.strip()]
+        self._runs.append(Run(sanitize(name, 40), self._clock(), status, tuple(lines[-MAX_LINES:])))
+
+    def all(self) -> list[Run]:
+        return list(self._runs)
+
+    def last(self) -> Run | None:
+        return self._runs[-1] if self._runs else None
+
+
+RUNS = RunLog()
+
+
+def run_command(argv: list[str], cwd: Path = ROOT, timeout: float = TIMEOUT, sink=None) -> str:
+    """Roda e devolve a frase a falar. `sink(status, saída)`, se dada, recebe o resultado e a saída completa."""
+    sink = sink or (lambda status, output: None)
     program = argv[0]
     if "/" in program and not os.path.isabs(program):
         program = str(cwd / program)
@@ -69,23 +110,31 @@ def run_command(argv: list[str], cwd: Path = ROOT, timeout: float = TIMEOUT) -> 
         proc = subprocess.Popen([program, *argv[1:]], cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, text=True, errors="replace", start_new_session=True)
     except OSError:
+        sink("não iniciou", "")
         return "Não consegui iniciar esse comando. Confira o caminho no arquivo comandos.txt."
     try:
         output, _ = proc.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
         os.killpg(proc.pid, signal.SIGKILL)
-        proc.communicate()
+        partial, _ = proc.communicate()
+        sink(f"passou de {spell(int(timeout))} segundos e foi interrompido", partial)
         return f"O comando passou de {spell(int(timeout))} segundos e foi interrompido."
-    lines = [ln for ln in (output or "").splitlines() if ln.strip()]
+    lines = [ln for ln in (_ANSI.sub("", output or "")).splitlines() if ln.strip()]
     last = f" Última linha: {sanitize(lines[-1], 150)}" if lines else ""
     if proc.returncode == 0:
+        sink("terminou sem erro", output)
         return f"Terminou sem erro.{last}"
+    sink(f"falhou com código {spell(abs(proc.returncode))}", output)
     return f"Falhou com código {spell(abs(proc.returncode))}.{last}"
 
 
 class Shell:
-    def __init__(self, gate: Gate, path: Path = ALLOW_FILE, cwd: Path = ROOT, run=run_command) -> None:
-        self.gate, self.path, self.cwd, self._run = gate, path, cwd, run
+    def __init__(self, gate: Gate, path: Path = ALLOW_FILE, cwd: Path = ROOT, run=None, runs: RunLog | None = None) -> None:
+        self.gate, self.path, self.cwd = gate, path, cwd
+        self.runs = RUNS if runs is None else runs
+        self._name = ""
+        # `run` injetado (testes) devolve só a frase; o padrão também entrega a saída completa ao RunLog
+        self._run = run or (lambda argv, cwd: run_command(argv, cwd, sink=lambda status, out: self.runs.add(self._name, status, out)))
 
     def handle(self, text: str) -> str | None:
         """Pergunta de confirmação (ou recusa clara) a falar; None se a fala não é um pedido de comando."""
@@ -104,4 +153,8 @@ class Shell:
             names = "; ".join(sanitize(name, 40) for name, _ in list(allowed.values())[:6])
             return f"Não conheço esse comando. Os cadastrados são: {names}."
         name, argv = found
-        return self.gate.propose(f"executar o comando {sanitize(name, 40)}", lambda: self._run(argv, self.cwd))
+        return self.gate.propose(f"executar o comando {sanitize(name, 40)}", lambda: self._execute(name, argv))
+
+    def _execute(self, name: str, argv: list[str]) -> str:
+        self._name = name
+        return self._run(argv, self.cwd)
