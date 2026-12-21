@@ -13,6 +13,7 @@ deixa de gerar áudio.
 
 from __future__ import annotations
 
+import collections
 import logging
 import queue
 import re
@@ -85,9 +86,25 @@ class Voice:
         self,
         synth: Callable[[str], "tuple[np.ndarray, int]"],
         play: Callable[["np.ndarray", int], None],
+        stop: Callable[[], None] | None = None,
+        cancel: threading.Event | None = None,
     ) -> None:
         self._synth = synth
         self._play = play
+        self._stop = stop or (lambda: None)  # corta o que está tocando agora (sd.stop)
+        self._cancel = cancel or threading.Event()  # o mesmo evento que o `play` real consulta (ver create_voice)
+        self.speaking = threading.Event()  # ligado enquanto há áudio saindo
+        self.said: collections.deque = collections.deque(maxlen=8)  # (instante, frase) das últimas frases sintetizadas
+
+    def stop(self) -> None:
+        """Interrompe a fala em curso (e o que falta dela): usado quando o usuário fala por cima (ultro.bargein)."""
+        self._cancel.set()
+        self._stop()
+
+    def recent_said(self, seconds: float = 20.0) -> list[str]:
+        """Frases faladas há pouco, para distinguir o eco da fala do usuário."""
+        now = time.monotonic()
+        return [text for at, text in list(self.said) if now - at < seconds]
 
     def say(self, pieces: Iterable[str]) -> None:
         """Fala o texto à medida que chega. BLOQUEIA até a última frase terminar de tocar.
@@ -98,6 +115,7 @@ class Voice:
         texts: queue.Queue = queue.Queue()
         audios: queue.Queue = queue.Queue()
         warned = False
+        self._cancel.clear()
 
         def warn(exc: Exception) -> None:
             # Falha de voz não pode derrubar a resposta em texto: avisa uma vez só.
@@ -110,8 +128,9 @@ class Voice:
         def generate() -> None:
             while (sentence := texts.get()) is not None:
                 text = clean_for_speech(sentence)
-                if not any(c.isalnum() for c in text):
-                    continue
+                if not any(c.isalnum() for c in text) or self._cancel.is_set():
+                    continue  # cancelado: só esvazia a fila até o fim
+                self.said.append((time.monotonic(), text))
                 try:
                     samples, rate = self._synth(text)
                 except Exception as exc:
@@ -123,10 +142,15 @@ class Voice:
 
         def playback() -> None:
             while (audio := audios.get()) is not None:
+                if self._cancel.is_set():
+                    continue
+                self.speaking.set()
                 try:
                     self._play(*audio)
                 except Exception as exc:
                     warn(exc)
+                finally:
+                    self.speaking.clear()
 
         threads = [threading.Thread(target=generate, daemon=True), threading.Thread(target=playback, daemon=True)]
         for thread in threads:
@@ -135,27 +159,33 @@ class Voice:
         splitter = SentenceSplitter()
         try:
             for piece in pieces:
+                if self._cancel.is_set():
+                    break  # interrompido: para de consumir a resposta (quem chamou fecha o stream da LLM)
                 for sentence in splitter.feed(piece):
                     texts.put(sentence)
         finally:
-            for sentence in splitter.flush():
-                texts.put(sentence)
+            if not self._cancel.is_set():
+                for sentence in splitter.flush():
+                    texts.put(sentence)
             texts.put(None)
             for thread in threads:
                 thread.join()
 
 
-def play_with_levels(samples, rate, start, wait, on_level, clock=time.monotonic, sleep=time.sleep) -> None:
+def play_with_levels(samples, rate, start, wait, on_level, clock=time.monotonic, sleep=time.sleep, cancelled=lambda: False) -> None:
     """Toca `samples` e, enquanto toca, informa o volume de cada 50 ms em `on_level` (0 a 1).
 
     `start` inicia a reprodução sem bloquear e `wait` espera o fim. Os níveis saem do próprio
     áudio, no ritmo da reprodução, para a barra acompanhar o que se ouve. Um erro em
-    `on_level` nunca interrompe a fala.
+    `on_level` nunca interrompe a fala. Se `cancelled()` virar verdadeiro (a fala foi interrompida), para de emitir níveis
+    na hora, em vez de seguir até o fim do trecho.
     """
     levels = envelope(samples, rate)
     start()
     begun = clock()
     for index, level in enumerate(levels):
+        if cancelled():
+            break
         pause = begun + index * 0.05 - clock()
         if pause > 0:
             sleep(pause)
@@ -203,11 +233,16 @@ def create_voice(on_level: Callable[[float], None] | None = None) -> Voice:
         audio = tts.generate(text, sid=0, speed=1.0)
         return np.asarray(audio.samples, dtype=np.float32), audio.sample_rate
 
+    cancel = threading.Event()
+
     def play(samples: np.ndarray, sample_rate: int) -> None:
+        if cancel.is_set():
+            return
         if on_level is None:
             sd.play(samples, sample_rate)
             sd.wait()
             return
-        play_with_levels(samples, sample_rate, lambda: sd.play(samples, sample_rate), sd.wait, on_level)
+        play_with_levels(samples, sample_rate, lambda: sd.play(samples, sample_rate), sd.wait, on_level,
+                         cancelled=cancel.is_set)
 
-    return Voice(synth, play)
+    return Voice(synth, play, stop=sd.stop, cancel=cancel)

@@ -17,7 +17,7 @@ from pathlib import Path
 from ultro.audio import asr, tts
 from ultro import config
 from ultro import llm, memory
-from ultro import shell, voiceid
+from ultro import bargein, shell, voiceid
 from ultro.tools import arquivos, gitlocal, health, logs, named
 
 OK, WARN, MISSING = "ok", "aviso", "falta"
@@ -83,6 +83,16 @@ def check_dev_lists(logs_path: Path = logs.LOGS_FILE, urls_path: Path = health.U
     if not n_logs and not n_urls:
         return (OK, "ferramentas de dev", "sem logs.txt nem urls.txt (opcionais; modelos em logs.example.txt e urls.example.txt)")
     return (OK, "ferramentas de dev", f"{n_logs} log(s) em logs.txt e {n_urls} URL(s) em urls.txt (só leitura)")
+
+
+def check_barge_in(env):
+    try:
+        on = bargein.BargeIn.from_env(env).enabled
+    except ValueError as exc:
+        return (WARN, "interrupção por voz", str(exc))
+    if on:
+        return (OK, "interrupção por voz", "ligada (ULTRO_BARGE_IN=fone): só com fone de ouvido; no alto-falante ele se corta sozinho")
+    return (OK, "interrupção por voz", "desligada (opcional; só para fone de ouvido: ULTRO_BARGE_IN=fone)")
 
 
 def check_voice_id(profile: Path = voiceid.PROFILE, model: Path = voiceid.MODEL):
@@ -162,7 +172,7 @@ def run(use_ai: bool = True, use_voice: bool = True, env=None, sherpa_version=No
         results.append(check_api_key(env))
         results.append(check_files("persona", [llm.PERSONA_FILE], MISSING, ""))
         results.append(check_memory())
-        results.extend([check_github(env), check_git_dirs(), check_search(env), check_files_dir(env), check_shell(), check_dev_lists(), check_voice_id()])
+        results.extend([check_github(env), check_git_dirs(), check_search(env), check_files_dir(env), check_shell(), check_dev_lists(), check_voice_id(), check_barge_in(env)])
     if use_voice:
         voice_files = ([tts.VOICE_DIR / "tokens.txt", tts.VOICE_DIR / "espeak-ng-data",
                         *tts.VOICE_DIR.glob("*.onnx")] if tts.VOICE_DIR.is_dir() else [tts.VOICE_DIR])

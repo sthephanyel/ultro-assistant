@@ -24,6 +24,7 @@ ultro-assistente/
 │   ├── memory.py        # memória manual (memory.md) no prompt de sistema
 │   ├── tools/           # ferramentas de LEITURA por gatilho: clima, hora, conta, cotação, git, GitHub, busca na internet, páginas, arquivos... (ver "Ferramentas")
 │   ├── commands.py      # comandos por voz tratados antes da LLM: timers, tarefas, criar arquivo, comandos cadastrados, confirmação
+│   ├── bargein.py       # interrupção por voz (só fone): decide se o texto ouvido durante a fala é um pedido ou eco
 │   ├── gate.py          # trava de confirmação por voz ("sim, pode ir") para ações que gravam algo
 │   ├── timers.py        # timers, lembretes e Pomodoro (em memória)
 │   ├── tasks.py         # tarefas em tasks.md (com confirmação)
@@ -94,6 +95,7 @@ Configuração no `.env` (variável já exportada no terminal vence o arquivo; v
 | `OPENROUTER_API_KEY` | — | obrigatória |
 | `OPENROUTER_MODEL` | `anthropic/claude-haiku-5.5` | trocar de modelo é só mudar esta linha |
 | `OPENROUTER_DATA_COLLECTION` | `deny` | `deny` só usa provedores que não guardam nem treinam com seus dados; modelos gratuitos costumam exigir `allow` |
+| `ULTRO_BARGE_IN` | vazio (desligado) | `fone`: você pode interromper o Ultro falando. **Só para fone de ouvido** (veja Meio duplex); outro valor dá aviso e fica desligado |
 
 ## Memória
 
@@ -269,7 +271,9 @@ O objetivo é validar de fora para dentro, isolando cada peça, para saber qual 
 
 **Fim de frase por silêncio.** `rule2_min_trailing_silence=0.8` fecha a frase após 0,8 s de silêncio; `rule3_min_utterance_length=20` evita cortar frases longas. Depois do endpoint o `recognizer.reset` zera o contexto, então a frase seguinte começa com menos contexto (provável causa de o "Olá" inicial se perder).
 
-**Meio duplex.** A resposta roda numa thread e o loop continua lendo o microfone, mas descarta o áudio até o Ultro terminar **de falar**. Evita estouro do buffer e transcrever a própria voz. Custo: não dá para interromper o Ultro falando (barge-in, ainda não feito).
+**Meio duplex e interrupção por voz.** A resposta roda numa thread e o loop continua lendo o microfone. Por padrão descarta o áudio até o Ultro terminar **de falar** (evita transcrever a própria voz). Com `ULTRO_BARGE_IN=fone` (`ultro/bargein.py`) o reconhecedor continua ouvindo durante a fala: frase com 3 palavras ou mais, ou uma palavra de parada ("pare", "espera", "ultro"...), corta a síntese e a reprodução (`Voice.stop`), a resposta parcial fica no histórico e o que você falou por cima vira o começo do pedido. Frase em que ≥70% das palavras são do que o Ultro acabou de dizer é tratada como eco e ignorada. Com Voice ID cadastrado, voz reconhecida como outra pessoa não interrompe.
+
+**Por que só fone.** Medido no alto-falante do notebook: sem cancelamento de eco o reconhecedor transcreve o próprio Ultro (14 palavras, 71% iguais às dele; eco +3 dB sobre o ruído de fundo). O `module-echo-cancel` (webrtc) do PipeWire carrega e liga ao microfone, mas a fonte virtual entrega quase silêncio (−71 a −113 dBFS) mesmo com `aec_method=null`; 7 variantes testadas, causa não identificada. Por isso no alto-falante fica sem interrupção. **Limites conhecidos:** testado só com voz sintética e fala falsa (não com fone e voz reais); em ~1 de 10 rodadas simuladas a 1ª frase curta ("que dia é hoje") não interrompeu, porque o texto parcial parou em 2 palavras (causa do parcial truncado não encontrada); a fala seguinte interrompe normalmente.
 
 **Janela deslizante de 20 mensagens (~10 trocas)**, sempre começando por fala do usuário. Se a chamada falha ou vem vazia, o turno é descartado para manter a alternância usuário/assistente válida. Resumo rolante ficou de fora: resumo pode alucinar e virar "verdade".
 
