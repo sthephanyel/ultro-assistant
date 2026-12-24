@@ -5,8 +5,8 @@ Dois lados, em processos separados:
   bloqueia e nunca levanta erro: se a barra não existe ou caiu, o Ultro segue normal;
 - ultro/overlay/bar.py (servidor): janela Qt colada no topo (layer-shell), só desenha.
 
-A barra só recebe mensagens de formato fixo (ver `parse`); nada do que o Ultro ouve ou
-fala trafega por ela, só o estado e um número de 0 a 1.
+A barra só recebe mensagens de formato fixo (ver `parse`): estado, nível de 0 a 1, se há tarefa do Claude Code e
+uma linha curta do que ele executa (comando, skill, arquivo; nunca a saída). Nada do que o Ultro ouve ou fala trafega.
 """
 
 from __future__ import annotations
@@ -24,6 +24,7 @@ log = logging.getLogger("ultro.overlay")
 
 STATES = ("idle", "listening", "thinking", "speaking", "error", "confirming", "alert")
 QUIT = "quit"
+ACTIVITY_MAX = 120  # tamanho máximo de uma linha de atividade
 LOG_FILE = ROOT / "logs" / "overlay.log"
 BAR_PYTHON = ROOT / ".venv-barra" / "bin" / "python"  # criado por scripts/setup-barra.sh
 SHELL_PLUGIN = "wayland-shell-integration/liblayer-shell.so"
@@ -39,20 +40,31 @@ def encode(kind: str, value: str | float | None = None) -> bytes:
         return f"level:{float(value):.3f}".encode()
     if kind == "state":
         return f"state:{value}".encode()
+    if kind == "job":
+        return f"job:{1 if value else 0}".encode()
+    if kind == "act":
+        return f"act:{value}".encode()
     return kind.encode()
 
 
 def parse(data: bytes) -> tuple[str, str | float | None] | None:
     """Mensagem -> (tipo, valor), ou None se não for exatamente uma das esperadas."""
     try:
-        text = data.decode("ascii")
+        text = data.decode("utf-8")
     except UnicodeDecodeError:
         return None
     if text == QUIT:
         return (QUIT, None)
     kind, _, value = text.partition(":")
+    if kind == "act":  # linha de atividade do Claude Code: só texto de exibição, limitado e sem caracteres de controle
+        line = "".join(ch for ch in value if ch.isprintable())[:ACTIVITY_MAX]
+        return ("act", line) if line else None
+    if not text.isascii():
+        return None
     if kind == "state" and value in STATES:
         return ("state", value)
+    if kind == "job" and value in ("0", "1"):
+        return ("job", int(value))
     if kind == "level":
         try:
             number = float(value)
@@ -68,6 +80,8 @@ class NullOverlay:
 
     def state(self, name: str) -> None: ...
     def level(self, value: float) -> None: ...
+    def job(self, running: bool) -> None: ...
+    def activity(self, line: str) -> None: ...
     def close(self) -> None: ...
 
 
@@ -89,6 +103,14 @@ class Overlay:
 
     def level(self, value: float) -> None:
         self._send(encode("level", value))
+
+    def job(self, running: bool) -> None:
+        """Há uma tarefa do Claude Code em segundo plano (só um aviso de ligado/desligado, sem conteúdo)."""
+        self._send(encode("job", running))
+
+    def activity(self, line: str) -> None:
+        """Uma linha do que o Claude Code está executando (comando, skill, arquivo). Nunca a saída das ferramentas."""
+        self._send(encode("act", line[:ACTIVITY_MAX]))
 
     def close(self) -> None:
         """Pede para a barra fechar e, só se ela não fechar, encerra o processo que ESTE Ultro criou."""

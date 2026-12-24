@@ -27,7 +27,9 @@ INTEGRATIONS = (("spotify", "Spotify"), ("whatsapp", "WhatsApp"))
 ROW_GAP = 4
 MENU_ROWS = (("pin", "Manter aberto"), ("integrations", "Integrações"))
 VIEW_HEIGHT = {"main": HEADER_H, "menu": HEADER_H + 8 + len(MENU_ROWS) * ROW_H + (len(MENU_ROWS) - 1) * ROW_GAP + 12, "integrations": HEADER_H + 40 + BUTTON_H + 26}
-MAX_HEIGHT = max(VIEW_HEIGHT.values())
+TERM_LINES, TERM_LINE_H, TERM_PAD = 4, 17, 10  # "janela de terminal" do Claude Code no painel principal
+TERMINAL_H = TERM_LINES * TERM_LINE_H + 2 * TERM_PAD + 8
+MAX_HEIGHT = max(*VIEW_HEIGHT.values(), HEADER_H + TERMINAL_H)
 
 
 @dataclass(frozen=True)
@@ -53,6 +55,15 @@ def lerp(a: float, b: float, t: float) -> float:
 
 def panel_width(screen_width: int) -> int:
     return max(MIN_WIDTH, min(MAX_WIDTH, round(screen_width * WIDTH_SHARE)))
+
+
+def view_height(view: str, job: bool = False) -> int:
+    """Altura do painel numa tela; o principal ganha a janela de terminal enquanto o Claude Code trabalha."""
+    return VIEW_HEIGHT[view] + (TERMINAL_H if job and view == "main" else 0)
+
+
+def terminal_rect(width: int) -> Rect:
+    return Rect(PAD, GAP + HEADER_H, width - 2 * PAD, TERMINAL_H - 8)
 
 
 def window_size(width: int) -> tuple[int, int]:

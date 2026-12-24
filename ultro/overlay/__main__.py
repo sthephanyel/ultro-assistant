@@ -1,4 +1,4 @@
-"""Demo do painel sem o Ultro: python -m ultro.overlay [open] [main|menu|integrations] [segundos]
+"""Demo do painel sem o Ultro: python -m ultro.overlay [open] [job] [main|menu|integrations] [segundos]
 
 Cicla os estados sozinho para você ver (e passar o mouse em cima) sem ligar microfone nem modelo.
 Ctrl+C fecha. `open` mantém o painel aberto.

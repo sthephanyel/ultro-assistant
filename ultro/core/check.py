@@ -96,6 +96,24 @@ def check_barge_in(env):
     return (OK, "interrupção por voz", "desligada (opcional; só para fone de ouvido: ULTRO_BARGE_IN=fone)")
 
 
+def check_claude(env):
+    from ultro import claude
+
+    try:
+        on = claude.enabled(env)
+    except ValueError as exc:
+        return (WARN, "Claude Code (extra)", str(exc))
+    if not on:
+        return (OK, "Claude Code (extra)", "desligado (opcional; em segundo plano e só leitura: ULTRO_CLAUDE=on, ver README)")
+    if not claude.available():
+        return (WARN, "Claude Code (extra)", "ligado, mas o comando claude não está no PATH: instale e faça login nesta máquina")
+    from ultro.claude.router import load_requests
+
+    count = len(load_requests())
+    note = f"{count} pedido(s) em claude.txt" if count else "nenhum pedido em claude.txt (modelo: claude.example.txt)"
+    return (OK, "Claude Code (extra)", f"ligado, só leitura; {note}")
+
+
 def check_voice_id(profile: Path = voiceid.PROFILE, model: Path = voiceid.MODEL):
     """Opcional. Cadastrado sem o modelo = TODA confirmação é recusada (falha fechada), então isso bloqueia."""
     if not Path(profile).is_file():
@@ -173,7 +191,7 @@ def run(use_ai: bool = True, use_voice: bool = True, env=None, sherpa_version=No
         results.append(check_api_key(env))
         results.append(check_files("persona", [llm.PERSONA_FILE], MISSING, ""))
         results.append(check_memory())
-        results.extend([check_github(env), check_git_dirs(), check_search(env), check_files_dir(env), check_shell(), check_dev_lists(), check_voice_id(), check_barge_in(env)])
+        results.extend([check_github(env), check_git_dirs(), check_search(env), check_files_dir(env), check_shell(), check_dev_lists(), check_voice_id(), check_barge_in(env), check_claude(env)])
     if use_voice:
         voice_files = ([tts.VOICE_DIR / "tokens.txt", tts.VOICE_DIR / "espeak-ng-data",
                         *tts.VOICE_DIR.glob("*.onnx")] if tts.VOICE_DIR.is_dir() else [tts.VOICE_DIR])

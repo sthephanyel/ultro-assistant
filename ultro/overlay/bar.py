@@ -1,6 +1,6 @@
 """Processo da barra: linha fina no topo da tela que abre num painel quando o mouse passa (Wayland, layer-shell).
 
-Uso interno: python -m ultro.overlay.bar <socket> <pid do Ultro>   |   --probe   |   --demo [open] [main|menu|integrations] [segundos]
+Uso interno: python -m ultro.overlay.bar <socket> <pid do Ultro>   |   --probe   |   --demo [open] [job] [main|menu|integrations] [segundos]
 
 Por que layer-shell: é o protocolo que o KDE/Hyprland/Sway oferecem para barras e painéis
 (sempre por cima, sem moldura, sem foco, fora da barra de tarefas). Qt não expõe isso em
@@ -10,6 +10,7 @@ Python, então chamamos a API C++ do layer-shell-qt (símbolos exportados) por c
 from __future__ import annotations
 
 import ctypes
+import collections
 import math
 import os
 import signal
@@ -91,11 +92,11 @@ def probe() -> int:
 
 
 def run(socket_path: str | None, parent_pid: int | None, demo: str | None = None, demo_seconds: float = 0.0,
-        demo_view: str = "main") -> int:
+        demo_view: str = "main", demo_job: bool = False) -> int:
     """Abre a barra. `socket_path=None` é o modo demo (sem Ultro): cicla os estados sozinho."""
     import shiboken6
     from PySide6.QtCore import QPointF, QRectF, Qt, QSocketNotifier, QTimer
-    from PySide6.QtGui import QBrush, QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen, QRegion
+    from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QLinearGradient, QPainter, QPainterPath, QPen, QRegion
     from PySide6.QtWidgets import QApplication, QWidget
 
     def wave(period: float, offset: float = 0.0) -> float:
@@ -113,6 +114,8 @@ def run(socket_path: str | None, parent_pid: int | None, demo: str | None = None
             self.fade = 1.0
             self.last_tick = time.monotonic()
             self.mask_rect = None
+            self.activity: collections.deque = collections.deque(maxlen=layout.TERM_LINES)  # o que o Claude está executando
+            self.job = False  # tarefa do Claude Code em segundo plano (ULTRO_CLAUDE): aparece uma faísca laranja girando
             self.view, self.panel_h = "main", float(layout.HEADER_H)  # tela do painel e a altura animada dela
             self.hovered: str | None = None
             self.notice, self.notice_until = "", 0.0
@@ -125,6 +128,12 @@ def run(socket_path: str | None, parent_pid: int | None, demo: str | None = None
         def apply(self, kind: str, value) -> None:
             if kind == "level":
                 self.target = value
+            elif kind == "job":
+                if value and not self.job:
+                    self.activity.clear()  # tarefa nova: terminal limpo
+                self.job = bool(value)
+            elif kind == "act":
+                self.activity.append(value)
             elif kind == "state":
                 now = time.monotonic()
                 if self.state == "error" and now < self.error_until:
@@ -179,7 +188,7 @@ def run(socket_path: str | None, parent_pid: int | None, demo: str | None = None
             if self.reveal.value == 0.0 and not self.reveal.forced:  # fechou: a próxima abertura volta ao painel principal
                 self.view, self.panel_h, self.notice = "main", float(layout.HEADER_H), ""
             else:
-                goal = layout.VIEW_HEIGHT[self.view]
+                goal = layout.view_height(self.view, self.job)
                 self.panel_h += (goal - self.panel_h) * 0.3
                 if abs(goal - self.panel_h) < 0.5:
                     self.panel_h = float(goal)
@@ -219,6 +228,8 @@ def run(socket_path: str | None, parent_pid: int | None, demo: str | None = None
                 if self.state == "thinking":  # pensando: um trecho de luz corre pela borda do painel, em volta
                     self._paint_loop(painter, QRectF(pill.x, pill.y, pill.w, pill.h), radius, opened)
             self._paint_line(painter, pill.x, pill.y, pill.w, layout.LINE_H, 1.0 - opened)
+            if self.job and opened < 1.0:  # fechado: a faísca fica ao lado da linha
+                self._paint_spark(painter, pill.x + pill.w + 14, pill.y + layout.LINE_H / 2, 7.0, 1.0 - opened)
             if opened > 0.55:
                 painter.setOpacity(layout.ease((opened - 0.55) / 0.45))
                 clip = QPainterPath()
@@ -301,6 +312,17 @@ def run(socket_path: str | None, parent_pid: int | None, demo: str | None = None
             font = QFont(); font.setPointSize(11); font.setBold(True)
             painter.setFont(font)
             painter.drawText(QPointF(left + 42, mid + 5), LABELS[self.state])
+            if self.job:  # aberto: "Claude Code" ao lado do estado, com a faísca girando
+                chip_x = left + 42 + QFontMetrics(font).horizontalAdvance(LABELS[self.state]) + 16
+                chip = QFont(); chip.setPointSize(9); chip.setBold(True)
+                chip_w = QFontMetrics(chip).horizontalAdvance("Claude Code") + 34
+                painter.setPen(Qt.NoPen)
+                painter.setBrush(QBrush(QColor(217, 119, 87, 38)))
+                painter.drawRoundedRect(QRectF(chip_x, mid - 12, chip_w, 24), 12, 12)
+                self._paint_spark(painter, chip_x + 15, mid, 6.5, 1.0)
+                painter.setFont(chip)
+                painter.setPen(QColor(240, 170, 140))
+                painter.drawText(QPointF(chip_x + 28, mid + 4), "Claude Code")
 
             # engrenagem (configurações) e, à esquerda dela, o medidor que acompanha o volume
             gear = layout.gear_rect(self.pw)
@@ -315,6 +337,8 @@ def run(socket_path: str | None, parent_pid: int | None, demo: str | None = None
                 painter.drawRoundedRect(QRectF(x0 + i * step, mid - height / 2, bar_w, height), 1.5, 1.5)
 
             if self.view == "main":
+                if self.job:
+                    self._paint_terminal(painter)
                 return
             painter.setBrush(QBrush(QColor(255, 255, 255, 28)))
             painter.drawRect(QRectF(left + layout.PAD, top + layout.HEADER_H - 1, pill.w - 2 * layout.PAD, 1))
@@ -322,6 +346,29 @@ def run(socket_path: str | None, parent_pid: int | None, demo: str | None = None
                 self._paint_menu(painter)
             else:
                 self._paint_integrations(painter)
+
+        def _paint_terminal(self, painter) -> None:
+            """O que o Claude Code está executando, como num terminal: comando, skill, arquivo (nunca a saída lida)."""
+            rect = layout.terminal_rect(self.pw)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QBrush(QColor(6, 8, 12, 225)))
+            painter.drawRoundedRect(QRectF(rect.x, rect.y, rect.w, rect.h), 8, 8)
+            font = QFont("monospace"); font.setStyleHint(QFont.Monospace); font.setPointSize(9)
+            painter.setFont(font)
+            metrics = QFontMetrics(font)
+            lines = list(self.activity) or ["$ iniciando o Claude Code…"]
+            for i, line in enumerate(lines):
+                last = i == len(lines) - 1
+                base = QColor(240, 170, 140) if line.startswith(("$", "◆")) else QColor(165, 171, 184)
+                base.setAlpha(int(110 + 145 * (i + 1) / len(lines)))
+                painter.setPen(base)
+                y = rect.y + layout.TERM_PAD + (i + 1) * layout.TERM_LINE_H - 4
+                text = metrics.elidedText(line, Qt.ElideRight, int(rect.w - 36))
+                painter.drawText(QPointF(rect.x + 12, y), text)
+                if last and wave(1.0) > 0.5:  # cursor piscando na última linha
+                    painter.setPen(Qt.NoPen)
+                    painter.setBrush(QBrush(QColor(240, 170, 140, 220)))
+                    painter.drawRect(QRectF(rect.x + 12 + metrics.horizontalAdvance(text) + 4, y - 11, 7, 13))
 
         def _paint_menu(self, painter) -> None:
             name_font = QFont(); name_font.setPointSize(10)
@@ -373,6 +420,23 @@ def run(socket_path: str | None, parent_pid: int | None, demo: str | None = None
                 painter.drawPolyline([QPointF(box.x + 3.5, box.y + 8.5), QPointF(box.x + 6.8, box.y + 11.8),
                                       QPointF(box.x + 12.5, box.y + 4.8)])
             painter.setPen(Qt.NoPen)
+
+        def _paint_spark(self, painter, cx: float, cy: float, radius: float, alpha: float) -> None:
+            """Faísca de 8 raios girando, na cor do Claude Code. Desenhada aqui: não é a logomarca oficial."""
+            if alpha <= 0.01:
+                return
+            painter.save()
+            painter.translate(cx, cy)
+            painter.rotate((time.monotonic() * 70.0) % 360.0)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QBrush(QColor(217, 119, 87, int(255 * alpha * (0.7 + 0.3 * wave(1.4))))))
+            for i in range(8):
+                painter.save()
+                painter.rotate(i * 45)
+                length = radius if i % 2 == 0 else radius * 0.68
+                painter.drawRoundedRect(QRectF(-radius * 0.14, -length, radius * 0.28, length - radius * 0.2), radius * 0.14, radius * 0.14)
+                painter.restore()
+            painter.restore()
 
         def _paint_gear(self, painter, cx: float, cy: float, active: bool) -> None:
             """Engrenagem desenhada aqui: anel com 8 dentes."""
@@ -427,6 +491,7 @@ def run(socket_path: str | None, parent_pid: int | None, demo: str | None = None
     if socket_path is None:  # demo: sem Ultro, cicla os estados para ver o visual
         bar.reveal.forced = demo == "open"
         bar.view = demo_view
+        bar.job = demo_job
         bar.panel_h = float(layout.VIEW_HEIGHT[demo_view])
         steps = ["listening", "speaking", "thinking", "confirming", "alert", "error", "idle"]
         index = {"n": 0}
@@ -435,7 +500,14 @@ def run(socket_path: str | None, parent_pid: int | None, demo: str | None = None
             bar.apply("state", steps[index["n"] % len(steps)])
             index["n"] += 1
 
+        sample = ["$ daily-report.py --dias 1", "◆ skill daily-summary", "· lendo daily.json",
+                  "· procurando em arquivos", "· escrevendo a resposta"]
+        counter = {"n": 0}
+
         def feed() -> None:
+            counter["n"] += 1
+            if bar.job and counter["n"] % 24 == 1:  # a cada ~1,2 s uma linha nova no "terminal"
+                bar.apply("act", sample[(counter["n"] // 24) % len(sample)])
             if bar.state in ("listening", "speaking"):
                 bar.apply("level", 0.25 + 0.6 * wave(0.7))
 
@@ -491,12 +563,12 @@ def run(socket_path: str | None, parent_pid: int | None, demo: str | None = None
 if __name__ == "__main__":
     if sys.argv[1:] == ["--probe"]:
         sys.exit(probe())
-    if sys.argv[1:2] == ["--demo"]:  # --demo [open] [main|menu|integrations] [segundos]: vê o visual sem o Ultro
+    if sys.argv[1:2] == ["--demo"]:  # --demo [open] [job] [main|menu|integrations] [segundos]: vê o visual sem o Ultro
         rest = sys.argv[2:]
         mode = "open" if rest[:1] == ["open"] else None
         view = next((v for v in rest if v in layout.VIEW_HEIGHT), "main")
         seconds = float(rest[-1]) if rest and rest[-1].replace(".", "").isdigit() else 0.0
-        sys.exit(run(None, None, mode, seconds, view))
+        sys.exit(run(None, None, mode, seconds, view, "job" in rest))
     if len(sys.argv) != 3:
         sys.exit("uso interno: python -m ultro.overlay.bar <socket> <pid>")
     sys.exit(run(sys.argv[1], int(sys.argv[2])))

@@ -120,6 +120,26 @@ def speak_reply(chat: Chat | None, voice: Voice | None, text: str, state: str = 
     print("\n")
 
 
+def open_claude(commands: Commands):
+    """Liga o extra do Claude Code se ULTRO_CLAUDE=on. Falha de configuração só avisa: o Ultro segue sem ele."""
+    from ultro import claude as claude_extra
+
+    try:
+        jobs = claude_extra.from_env()
+    except ValueError as exc:
+        print(f"[aviso] {exc}", file=sys.stderr)
+        return None
+    if jobs is None:
+        return None
+    if not claude_extra.available():
+        print("[aviso] ULTRO_CLAUDE=on, mas o comando claude não está no PATH: extra desligado.", file=sys.stderr)
+        return None
+    jobs.gate = commands.gate  # o pedido livre (a fala vira o prompt) só roda depois do "sim, pode ir"
+    commands.extensions.append(jobs)
+    print(f"Claude Code em segundo plano ligado: {len(jobs.requests)} pedido(s) em claude.txt. Chame por: {', '.join(jobs.names[:3])}...")
+    return jobs
+
+
 def enable_voice_id(commands: Commands) -> voiceid.VoiceID | None:
     """Liga o Voice ID na trava de confirmação se a voz foi cadastrada (python -m ultro.voice.voiceid enroll)."""
     vid = voiceid.VoiceID()
@@ -143,6 +163,7 @@ def run(use_ai: bool, use_voice: bool, use_bar: bool = False) -> None:
 
     chat = Chat(OpenRouter(), load_system(), context_for=tools.context_for) if use_ai else None
     commands = Commands() if use_ai else None  # timers, tarefas e confirmações: tratados antes da LLM
+    claude_jobs = open_claude(commands) if commands else None  # extra opcional (ULTRO_CLAUDE=on): ver ultro/claude
     vid = enable_voice_id(commands) if commands else None
     wake = WakeWord.from_env() if chat else None  # ULTRO_WAKE_WORD: sem o nome, a frase é descartada aqui, sem ir à LLM
     if wake:
@@ -154,6 +175,13 @@ def run(use_ai: bool, use_voice: bool, use_bar: bool = False) -> None:
         barge = BargeIn(False)
     if use_bar:
         bar = open_bar()
+    if claude_jobs:
+        def show_claude(*_):  # a faísca fica acesa com tarefa rodando OU conversa aberta
+            bar.job(claude_jobs.runner.running() or claude_jobs.conversing)
+
+        claude_jobs.runner.on_change = show_claude  # a barra mostra a faísca do Claude enquanto a tarefa roda
+        claude_jobs.on_mode = show_claude
+        claude_jobs.runner.on_activity = bar.activity  # e, no painel, o que ele está executando
     voice = load_voice(bar.level) if use_ai and use_voice else None
     barge_on = barge.enabled and voice is not None
     if barge_on:
@@ -239,8 +267,8 @@ def run(use_ai: bool, use_voice: bool, use_bar: bool = False) -> None:
                     bar.state(mode)
                     bar_mode = mode
                 bar.level(level_of(audio))  # o microfone aparece na barra enquanto você fala
-                if commands and not last_partial and (alert := commands.next_announcement()):
-                    start_reply(None, alert, "alert")  # timer vencido: fala só com o Ultro livre e sem você falando
+                if commands and not last_partial and (notice := commands.next_notice()):
+                    start_reply(None, notice[0], notice[1])  # timer vencido ou fim de tarefa: só com o Ultro livre e sem você falando
                     continue
                 if was_busy and interrupted:  # o que o usuário já falou por cima É o começo do pedido: não zera
                     interrupted = was_busy = False
@@ -273,7 +301,7 @@ def run(use_ai: bool, use_voice: bool, use_bar: bool = False) -> None:
                     last_partial = ""
                     request = text
                     if request and chat and wake:
-                        request = wake.accept(request, pending=commands.gate.live())
+                        request = wake.accept(request, pending=commands.gate.live() or commands.listening)
                         if request is None:
                             print("(ignorado: não chamou o Ultro)\n")
                             log.info("frase descartada: sem a palavra de ativação")
@@ -284,7 +312,8 @@ def run(use_ai: bool, use_voice: bool, use_bar: bool = False) -> None:
                         # comando local (timer, tarefa, confirmação) ou conversa com a LLM
                         spoken = commands.handle(request, heard)
                         if spoken is not None:
-                            chat.remember(request, spoken)  # a LLM passa a saber o que o código acabou de fazer
+                            if not commands.private:  # resposta de extra (conteúdo de tarefa) não vai à memória da conversa
+                                chat.remember(request, spoken)  # a LLM passa a saber o que o código acabou de fazer
                             start_reply(None, spoken)
                         else:
                             start_reply(chat, request)
@@ -296,6 +325,8 @@ def run(use_ai: bool, use_voice: bool, use_bar: bool = False) -> None:
         print(f"\nErro ao acessar o microfone: {exc}", file=sys.stderr)
         raise
     finally:
+        if commands:
+            commands.close()  # tarefa do Claude em andamento é encerrada junto com o Ultro
         bar.close()
 
 

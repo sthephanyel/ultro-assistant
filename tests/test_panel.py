@@ -52,6 +52,20 @@ class LayoutTest(unittest.TestCase):
         self.assertEqual((small.w, small.h), (768, layout.GAP + layout.VIEW_HEIGHT["main"]))
         self.assertGreater(big.h, small.h)  # o vazio abaixo do painel pequeno não bloqueia cliques
 
+    def test_terminal_makes_the_main_view_taller_only_while_a_job_runs(self):
+        self.assertEqual(layout.view_height("main"), layout.VIEW_HEIGHT["main"])
+        self.assertEqual(layout.view_height("main", job=True), layout.VIEW_HEIGHT["main"] + layout.TERMINAL_H)
+        self.assertEqual(layout.view_height("menu", job=True), layout.VIEW_HEIGHT["menu"])  # só a tela principal tem o terminal
+        for view in layout.VIEW_HEIGHT:
+            for job in (False, True):
+                self.assertLessEqual(layout.view_height(view, job), layout.MAX_HEIGHT)
+
+    def test_terminal_fits_below_the_header_inside_the_main_view(self):
+        rect = layout.terminal_rect(768)
+        self.assertGreaterEqual(rect.y, layout.GAP + layout.HEADER_H)
+        self.assertLessEqual(rect.y + rect.h, layout.GAP + layout.view_height("main", True))
+        self.assertGreaterEqual(rect.h, layout.TERM_LINES * layout.TERM_LINE_H)
+
     def test_gear_sits_in_the_header_at_the_right(self):
         gear = layout.gear_rect(768)
         self.assertLessEqual(gear.x + gear.w, 768 - layout.PAD)
