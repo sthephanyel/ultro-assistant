@@ -10,9 +10,9 @@ Projeto derivado do protótipo `transcricao-ia`, reduzido ao essencial: sem agen
 
 > **Em desenvolvimento.** Funciona e tem testes, mas as interfaces ainda mudam. Feito para Linux (testado em Arch + KDE Plasma, Wayland + PipeWire).
 
-![Painel do Ultro: estados da voz e o terminal do Claude Code em segundo plano](docs/img/painel.gif)
+![Painel do Ultro ciclando pelos estados da voz](docs/img/painel.gif)
 
-*O painel que abre ao passar o mouse no topo da tela, ciclando pelos estados (ouvindo, falando, pensando, aguardando confirmação, lembrete, erro, em espera). A linha do "terminal" mostra o que o Claude Code executa em segundo plano. É uma demonstração do visual, desenhada fora da tela e sem áudio (`python -m ultro.overlay --demo open job` mostra ao vivo; o GIF é gerado por `scripts/make-panel-gif.py`).*
+*O painel que abre ao passar o mouse no topo da tela, ciclando pelos estados (ouvindo, falando, pensando, aguardando confirmação, lembrete, erro, em espera). É uma demonstração do visual, desenhada fora da tela e sem áudio: `python -m ultro.overlay --demo open` mostra ao vivo, e o GIF é gerado por `scripts/make-panel-gif.py`.*
 
 ## O que tem
 
