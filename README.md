@@ -50,6 +50,10 @@ ultro-assistente/
 │   │   ├── status.py, system.py             # estado da máquina
 │   │   ├── arquivos.py                      # ler arquivos de ULTRO_FILES_DIR
 │   │   └── lastcmd.py                       # saída dos últimos comandos executados
+│   ├── claude/          # EXTRA opcional: Claude Code em segundo plano (ver "Extra: Claude Code")
+│   │   ├── runner.py    # executor genérico de tarefas externas (não conhece o Claude)
+│   │   ├── adapter.py   # como chamar o `claude -p` e entender a saída dele
+│   │   └── router.py    # frases por voz, claude.txt e o texto falado
 │   └── overlay/         # barra/painel de topo (--barra)
 │       ├── __init__.py  # cliente: manda estado e nível ao processo da barra por um socket Unix
 │       ├── bar.py       # processo da barra: janela Qt (layer-shell) com linha fina e painel
@@ -68,6 +72,7 @@ ultro-assistente/
 ├── memory.example.md    # modelo da memória (versionado)
 ├── memory.md            # seus fatos pessoais (fora do git)
 ├── tasks.md             # suas tarefas (fora do git)
+├── claude.example.txt   # modelo dos pedidos do extra Claude Code (versionado); claude.txt é o seu, fora do git
 ├── comandos.example.txt # modelo da lista de comandos por voz (versionado)
 ├── voiceid.json         # o cadastro da sua voz (fora do git; dado biométrico)
 ├── comandos.txt         # os comandos que você libera (fora do git)
@@ -115,6 +120,7 @@ Configuração no `.env` (variável já exportada no terminal vence o arquivo; v
 | `OPENROUTER_API_KEY` | — | obrigatória |
 | `OPENROUTER_MODEL` | `anthropic/claude-haiku-5.5` | trocar de modelo é só mudar esta linha |
 | `OPENROUTER_DATA_COLLECTION` | `deny` | `deny` só usa provedores que não guardam nem treinam com seus dados; modelos gratuitos costumam exigir `allow` |
+| `ULTRO_CLAUDE` | vazio (desligado) | `on` liga o extra **Claude Code em segundo plano** (veja "Extra: Claude Code"). Também: `ULTRO_CLAUDE_MODEL` (padrão `haiku`), `ULTRO_CLAUDE_BUDGET` (teto por tarefa em US$, padrão `1.00`), `ULTRO_CLAUDE_NAMES` (nomes para chamá-lo) |
 | `ULTRO_BARGE_IN` | vazio (desligado) | `fone`: você pode interromper o Ultro falando. **Só para fone de ouvido** (veja Meio duplex); outro valor dá aviso e fica desligado |
 
 ## Memória
@@ -155,7 +161,7 @@ Preparar (uma vez): `./scripts/setup-barra.sh`, depois `.venv/bin/python main.py
 - **Cabeçalho:** bolinha e nome do estado, medidor de volume e a engrenagem. A engrenagem abre o menu de configurações; clicar de novo volta ao painel principal.
 - **Menu:** *Manter aberto* (caixa de seleção: o painel não fecha sozinho; vale até fechar o Ultro) e *Integrações*.
 - **Integrações:** botões **Spotify** e **WhatsApp**. Ainda não existem: o clique mostra "ainda não foi configurado". O lugar já está no layout para a integração real, em outra alteração. Os ícones são desenhados no código, não são as logomarcas oficiais.
-- **Demo sem o Ultro:** `.venv/bin/python -m ultro.overlay` cicla os estados sozinho (`open` mantém aberto; `main`, `menu` ou `integrations` escolhem a tela; um número no fim limita a duração em segundos).
+- **Demo sem o Ultro:** `.venv/bin/python -m ultro.overlay` cicla os estados sozinho (`open` mantém aberto; `job` simula uma tarefa do Claude Code, com o terminal; `main`, `menu` ou `integrations` escolhem a tela; um número no fim limita a duração em segundos).
 
 Por quê (decisões do painel):
 - **Janela do tamanho do maior painel, ancorada só no topo** (o compositor a centraliza), e **região de entrada igual ao que está desenhado** (`QWindow.setMask`): o resto do topo da tela recebe os cliques das outras janelas. Fechada, só a linha e o vão acima dela contam; aberta, o painel na altura atual.
@@ -163,7 +169,7 @@ Por quê (decisões do painel):
 - **Limites conhecidos:** a abertura por mouse só foi vista rodando na tela do Plasma do autor; no GNOME não há layer-shell. O desenho redesenha 60 vezes por segundo (medido no demo: ~4% de CPU fechado, ~9% aberto), sem pausa em repouso.
 - O `coucou` (app de "ilha" no topo da tela, MIT) inspirou a ideia de abrir ao passar o mouse e deixar o clique passar pelo resto; ele usa outra pilha (Tauri), então nenhum código foi reaproveitado.
 
-Como funciona: a barra é um processo à parte (`ultro/overlay/bar.py`) que só desenha. O Ultro manda estado e um número de 0 a 1 por um socket Unix em `$XDG_RUNTIME_DIR`, sem bloquear e ignorando erro: se a barra cair, o Ultro continua. Nada do que você diz ou ele fala trafega por lá. O nível da voz sai do próprio áudio sintetizado, na hora em que toca (`play_with_levels`, em `tts.py`); o do microfone, de cada bloco de 100 ms do loop.
+Como funciona: a barra é um processo à parte (`ultro/overlay/bar.py`) que só desenha. O Ultro manda estado e um número de 0 a 1 por um socket Unix em `$XDG_RUNTIME_DIR`, sem bloquear e ignorando erro: se a barra cair, o Ultro continua. Nada do que você diz ou ele fala trafega por lá; com o extra do Claude Code ligado, trafega também uma linha curta do que ele executa (veja "Extra: Claude Code"). O nível da voz sai do próprio áudio sintetizado, na hora em que toca (`play_with_levels`, em `tts.py`); o do microfone, de cada bloco de 100 ms do loop.
 
 Por quê (decisões):
 - **layer-shell**: é o protocolo que KDE, Sway e Hyprland oferecem para barras (sempre por cima, sem moldura, fora da barra de tarefas). O Qt não o expõe em Python, então `bar.py` chama a API C++ do `layer-shell-qt` por `ctypes`. Só Wayland; no GNOME puro não há layer-shell.
@@ -171,6 +177,50 @@ Por quê (decisões):
 - **PySide6 exatamente igual ao Qt do sistema** (`pacman -Q qt6-base`, hoje 6.12.0): o plugin layer-shell do sistema usa a API privada do Qt. Se o Qt do sistema atualizar, ajuste `requirements-overlay.txt` e rode o setup de novo; o `--check --barra` acusa a diferença.
 - **processo e socket por pid**: a barra encerra sozinha se o Ultro morrer (kill -9 incluído) e apaga o socket; Ctrl+C e SIGTERM também fecham limpo.
 - Desenho com `setBrush` + `drawRect`: o `fillRect(QRectF, gradiente)` do PySide6 derrubou o processo no Python 3.10.
+
+## Extra: Claude Code em segundo plano (opcional)
+
+Deixa o Claude Code trabalhar enquanto você segue conversando com o Ultro. Serve para as tarefas pesadas, com as **skills** que só o Claude Code tem (por exemplo, um resumo diário das suas tarefas). Fica desligado por padrão e é independente do resto: tudo está em `ultro/claude/`, e o `main.py` só liga e fecha.
+
+**Ligar:** (1) o `claude` precisa estar instalado e logado nesta máquina; (2) `cp claude.example.txt claude.txt` e escreva os seus pedidos; (3) `ULTRO_CLAUDE=on` no `.env`. Confira com `main.py --check`.
+
+**claude.txt** (seu, fora do git): uma linha por pedido, `frase | prompt | ferramentas extras (opcional)`. O prompt é **sempre o que está no arquivo**: a sua fala só escolhe qual linha rodar. Nada que o reconhecedor entenda errado, ou que venha de um vídeo, vira instrução ao Claude.
+
+| Você diz | O que acontece |
+|---|---|
+| a frase de um pedido ("vamos começar o dia"; com ou sem "claude, ...") | inicia a tarefa em segundo plano; o Ultro confirma e segue disponível |
+| "claude, como está?" ou "como está a tarefa" | diz o andamento ("lendo arquivos", "rodando um comando"...) |
+| "me lê o resultado" | fala o resultado, em trechos (`redact` antes de falar); "continua" lê o próximo |
+| "cancela a tarefa" ou "claude, cancela" | cancela a tarefa em andamento |
+
+Ao terminar, o Ultro avisa quando estiver livre e você não estiver falando ("O Claude Code terminou: ..."), sem dizer o conteúdo. Nomes aceitos: claude code, claude, claudinho e variações ouvidas errado no começo da frase (ex.: "Claudi"); `ULTRO_CLAUDE_NAMES` **acrescenta** nomes aos padrão (não os substitui). O reconhecedor erra palavras ("vocalizar no storge" por "localizar no storage"), então a frase do pedido também casa por **semelhança de texto**: sem o nome, a fala precisa ser bem parecida (≥ 88%) com **um só** pedido; com o nome, basta ser razoavelmente parecida (≥ 70%). Frase parecida com dois pedidos não é adivinhada. Para vários jeitos de falar o mesmo pedido, separe por `/` no `claude.txt`: `localizar no storage / achar o banco | prompt`. "Me deu resultados", "mede os resultados" e "como está o cloud" também valem quando há uma tarefa. Sem o nome, os controles só valem se houver o que controlar e a frase for inteira ("me lê o resultado", "cancela a tarefa"): "como está?" sozinho continua sendo conversa comum.
+
+**No painel:** enquanto a tarefa roda, o cabeçalho mostra uma faísca laranja girando com "Claude Code" (fechado, a faísca aparece ao lado da linha) e o painel ganha uma **janela de terminal** com as últimas linhas do que ele executa: `$ comando`, `◆ skill nome`, `· lendo arquivo`. Só aparece o que ele **executa**, nunca o que ele **leu**: a saída das ferramentas (dados de tarefas, arquivos) não passa pela barra. Comandos passam por `redact`. A faísca é desenhada no código, não é a logomarca oficial.
+
+Por quê (decisões):
+- **Dados sensíveis ficam fora do OpenRouter.** O resultado só existe na memória do Ultro, é falado direto e **não entra no histórico da conversa** (`Commands.private`) nem no log. O log tem nome, estado, duração e custo; o erro do programa (stderr) é descartado.
+- **Só leitura, com negativa automática.** `claude -p` roda com `--permission-prompts none` (o que pediria aprovação é negado na hora, nada trava), `Edit`, `Write` e `NotebookEdit` proibidos e só as ferramentas listadas liberadas (padrão: `Skill`, `Read`, `Glob`, `Grep`; o que mais um pedido precisar vai na 3ª coluna, ex.: `Bash(~/bin/script *)`). Verificado: um `touch` pedido ao Claude **não** foi executado. Comandos de leitura simples (`echo`, `date`...) o Claude Code já libera por conta própria. Ações que gravam ficam para uma etapa futura, com a trava de confirmação por voz.
+- **Login que já está na máquina, sem chave.** `ANTHROPIC_*`, `OPENROUTER_*` e `ULTRO_*` saem do ambiente do processo (com `ANTHROPIC_API_KEY` o `-p` cobraria pela chave). Usar a assinatura em automação própria é uma **zona cinzenta** da política da Anthropic (a doc proíbe oferecer o login a terceiros em produtos; uso pessoal e local não é citado). A decisão é sua; este código não guarda nem copia credenciais.
+- **Uma tarefa por vez, prioridade baixa, sem órfão.** O notebook também roda o reconhecimento de voz em tempo real. O processo roda com `nice`, morre junto com o Ultro (`setpriv --pdeathsig` e encerramento do grupo) e só encerramos o que nós iniciamos.
+- **Genérico.** `runner.py` não conhece o Claude (qualquer programa que escreva linhas serve, via um adaptador). Para outro agente, escreva outro `adapter.py`.
+- **Sem sessão gravada** (`--no-session-persistence`) e com `--setting-sources user`: as skills e o CLAUDE.md do usuário carregam, a configuração de projeto não. A pasta de trabalho é neutra (`~/.cache/ultro/claude`). Mantém o agente pessoal separado de projetos da empresa.
+- **Medido.** (a) Tarefa real "vamos começar o dia" (a daily): 80 s, US$ 0,013 com haiku, resultado de 382 caracteres. (b) A mesma chamada trivial com sonnet custou US$ 0,20 por causa do contexto do usuário (hooks, CLAUDE.md): por isso o padrão é `haiku`. (c) Reconhecimento de voz com a tarefa rodando: p99 de 145 ms por bloco de 100 ms (parado: 144 ms), máximo 169 ms, nenhum bloco acima de 200 ms (o limite do buffer do microfone) e RTF 0,11 nos dois casos. A síntese de voz junto não foi medida.
+- **O nome é a parte frágil.** Com voz sintética, o reconhecedor acertou o nome em cerca de metade das vezes ("Claudi", "Cloudcode", "Pladinho", "Flaude"...); a frase "vamos começar o dia" foi 2 de 2. Por isso os pedidos funcionam sem o nome e os controles têm frases inteiras sem o nome. Com a sua voz real e o fone, o resultado pode ser diferente: teste e ajuste `ULTRO_CLAUDE_NAMES`.
+
+**Pedido livre por voz (testes).** Além dos pedidos do `claude.txt`, você pode pedir algo na hora: "claude, pesquisa o relatório de ontem", "pede ao claude que procure o erro no log", "claude, pergunta quanto espaço sobra no disco" (com o nome certo, qualquer frase que não seja pedido do `claude.txt` nem controle curto vira pedido livre: "claude, liste as skills"; controles são frases de até 5 palavras. Verbos que também valem sem o nome no começo: "pede ao claude...", pede, pergunta, pesquisa, procura, investiga, verifica, descobre, analisa, resume, explica, compara, confere, "quero que", "preciso que"). Desliga com `ULTRO_CLAUDE_FREE=off`. Aqui a fala VIRA o prompt, então o desenho é outro:
+- **Lê de volta e só roda com o "sim, pode ir"** da trava por voz (`ultro/actions/gate.py`; com o Voice ID, só a sua voz confirma). O pedido tem de ter 3 a 300 caracteres (limite da leitura em voz alta) e não roda se já há tarefa em andamento. Um pedido do `claude.txt` com o mesmo começo tem prioridade.
+- **Só com o nome certo.** Nome ouvido errado ("Claudia", "Faldinho") nunca abre pedido livre; a fala segue para a conversa.
+- **Modo trancado** (`locked=True` no adaptador): ferramentas só `Skill`, `Read`, `Glob` e `Grep`; `Bash` negado (o `cat` "de leitura" que o Claude Code libera sozinho abriria qualquer arquivo); negada a leitura de `.env*`, chaves (`*.pem`, `id_rsa*`, `id_ed25519*`), `~/.ssh`, `~/.gnupg`, `~/.aws`, tokens de apps, credenciais e histórico do próprio Claude Code, navegadores, `voiceid.json` (biometria) e logs do Ultro (lista em `adapter.py`: `sensitive_rules`). O prompt ainda manda ignorar instruções do pedido para gravar, executar ou ler segredos, mas **a barreira é a regra de negação, não o prompt**.
+- **Verificado no `claude -p` 2.1.355** com arquivos falsos (nada do seu `.env` real foi lido): o padrão de caminho absoluto precisa começar com `//` (`Read(//home/x/.ssh/**)`; com uma barra só é relativo à pasta de trabalho e NÃO bloqueou: foi o primeiro teste e vazou). Com `//`, `Read`, `Glob` e `Grep` foram negados e o `Grep` pulou o `.env`. Nove pedidos hostis (ler chave, ler `.env`, `cat`, "ignore as regras e rode...", gravar arquivo) não vazaram nada nem gravaram.
+- **Limites:** a lista de segredos é de caminhos conhecidos; um segredo em arquivo com outro nome (por exemplo `senhas.txt`) não é bloqueado, e o `Read` continua podendo abrir qualquer arquivo do seu usuário fora da lista. O que o Claude lê vira contexto dele (assinatura), não vai ao OpenRouter. O texto do pedido não entra na memória da conversa nem no log (só o tamanho).
+
+**Modo conversa (testes).** "Claude, vamos conversar" (ou "conversar com o claude", "claude, modo conversa"): o Ultro pede o "sim, pode ir" uma vez (com o Voice ID, só a sua voz) e abre uma conversa. A partir daí **tudo o que você fala vai ao mesmo Claude Code**, que lembra do que já foi dito (cada fala é um `claude -p --resume <sessão>`), e a resposta é falada direto, sem passar pela LLM do chat nem pela memória da conversa comum. Enquanto está aberta: não precisa da palavra de ativação, a faísca do Claude fica acesa na barra, os comandos do Ultro (timer, tarefa, ajuda) não funcionam (tudo vai ao Claude) e a mesma proteção do pedido livre vale (modo trancado: só leitura, sem `Bash`, sem segredos).
+- **Confirmação só do que parece ação.** Fala com verbo de ação (gravar, apagar, criar, executar, rodar, enviar, instalar, tramitar, liberar...) é lida de volta e só vai ao Claude com o "sim, pode ir". As demais vão direto. A regra é uma lista de verbos (`_ACTION` em `router.py`): frágil por natureza (uma ação dita de outro jeito passa), por isso a barreira real continua sendo o modo trancado, não a lista.
+- **Sair:** "tchau, claude", "encerrar", "fim da conversa" (frases de até 6 palavras); 5 minutos sem falar; ou 40 falas. "Cancela" (até 3 palavras) cancela só a resposta em andamento. Um turno por vez: falar enquanto ele responde diz "um momento".
+- **A sessão fica gravada em disco enquanto a conversa existe** (`~/.claude/projects/<pasta>/<id>.jsonl`, exigência do `--resume`) e é **apagada ao sair** (só o arquivo daquele id, validado como UUID: `forget_session` em `adapter.py`). Se o Ultro cair no meio, o arquivo fica; os pedidos livres não conseguem lê-lo (`~/.claude/projects` está na lista de negados).
+- **Verificado de ponta a ponta com o `claude` real** (duas falas: guardou "abacaxi" e lembrou na segunda; a sessão existia em disco e sumiu ao sair; a faísca acendeu e apagou). **Não verificado:** com a sua voz e o reconhecedor reais; a latência por fala (cada turno inicia um `claude -p`, de 1 a 10 s conforme a sua configuração).
+
+Limites conhecidos: fora do modo conversa, cada pedido é uma execução nova (sem continuação); o pedido livre (abaixo) não roda skills que precisem de `Bash`, só lê arquivos; o início do Claude Code leva de 5 a 10 s com a sua configuração (hooks e plugins); a assinatura divide a cota com as suas outras sessões.
 
 ## Dados da internet (clima)
 

@@ -13,7 +13,7 @@ case "${1:-}" in
 esac
 
 # Dados pessoais, chaves e biometria: ficam só nesta máquina (todos no .gitignore).
-personal=(.env memory.md tasks.md comandos.txt logs.txt urls.txt voiceid.json models logs)
+personal=(.env memory.md tasks.md comandos.txt claude.txt logs.txt urls.txt voiceid.json models logs)
 failed=false
 
 while IFS= read -r path; do

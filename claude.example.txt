@@ -1,0 +1,14 @@
+# Pedidos que o Claude Code pode fazer por voz (extra opcional: ULTRO_CLAUDE=on no .env). Copie para claude.txt:
+#   cp claude.example.txt claude.txt
+#
+# Formato, uma linha por pedido:   frase | prompt | ferramentas extras (opcional)
+# - frase: como você fala ("claude, resumo do repositório" ou só "resumo do repositório"). Escreva sem acento.
+#   Outros jeitos de falar o mesmo pedido: separe por / ("resumo do repositorio / o que mudou na semana"). Frases muito
+#   parecidas com a sua também valem (o reconhecedor erra palavras), mas só se forem parecidas com um único pedido.
+# - prompt: o que ele deve fazer. Só leitura: ele não grava nada. A fala NUNCA vira prompt: só escolhe uma linha daqui.
+# - ferramentas extras: liberam o que ele pode rodar além de Skill, Read, Glob e Grep (separadas por vírgula).
+#   Para rodar um programa, dê o caminho completo e o padrão: Bash(/caminho/do/script *). `~/` é expandido.
+#
+# Exemplos:
+resumo do repositorio | Resuma em poucas frases o que mudou neste repositório na última semana. | Bash(git log *),Bash(git -C * log *)
+explique o ultimo erro | Leia o arquivo de log mais recente na pasta atual e explique o último erro em linguagem simples. | Bash(tail *)
