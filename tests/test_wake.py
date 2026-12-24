@@ -35,7 +35,7 @@ class WakeWordTest(unittest.TestCase):
                 self.assertIsNone(self.wake.accept(heard))
 
     def test_known_limit_a_sentence_that_starts_with_outro_wakes_the_assistant(self):
-        """Inevitável com este nome (o reconhecedor escreve 'Ultro' como 'Outro'); está documentado no README."""
+        """Inevitável com este nome (o reconhecedor escreve 'Ultro' como 'Outro'); está documentado em docs/ferramentas.md."""
         self.assertEqual(self.wake.accept("outro dia eu fui ao mercado"), "dia eu fui ao mercado")
 
     def test_only_the_name_means_called_without_a_request(self):

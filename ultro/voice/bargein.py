@@ -3,7 +3,7 @@
 Por que só fone: com o alto-falante do notebook, o microfone capta a voz do próprio Ultro e o reconhecedor a transcreve
 quase inteira (medido nesta máquina: 14 palavras, 71% iguais às do Ultro). Sem cancelamento de eco, "alguém falou
 por cima" e "o Ultro ouviu a si mesmo" ficam indistinguíveis, e ele se cortaria sozinho. Com fone o eco some. O
-cancelamento de eco do PipeWire foi tentado e não entregou áudio aqui (ver README), então o alto-falante continua como
+cancelamento de eco do PipeWire foi tentado e não entregou áudio aqui (ver docs/decisoes.md), então o alto-falante continua como
 era: o microfone é ignorado enquanto o Ultro fala.
 
 Decisão (esta classe só decide; main.py liga ao microfone e à voz): enquanto ele fala, o reconhecedor segue ouvindo e,

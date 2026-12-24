@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Baixa os modelos do sherpa-onnx, CONFERE o sha256 e extrai em models/.
 # Uso: ./scripts/download-models.sh [asr|voz|voz-id|todos]   (padrão: todos = asr + voz)
-# `voz-id` (opcional, 26 MB) é o modelo que reconhece QUEM fala, para o Voice ID (ver README); não entra em `todos`.
+# `voz-id` (opcional, 26 MB) é o modelo que reconhece QUEM fala, para o Voice ID (ver docs/ferramentas.md); não entra em `todos`.
 # Modelo já extraído é mantido; arquivo com checksum errado é descartado.
 #
 # Para trocar de modelo/versão: atualize nome, tag e sha256 abaixo (o sha256 vem do

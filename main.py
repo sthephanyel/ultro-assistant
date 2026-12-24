@@ -50,7 +50,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Assistente de voz local.")
     parser.add_argument("--sem-ia", action="store_true", help="só transcreve: sem LLM e sem voz")
     parser.add_argument("--sem-voz", action="store_true", help="responde só em texto")
-    parser.add_argument("--barra", action="store_true", help="mostra a barra de estado no topo da tela (ver README)")
+    parser.add_argument("--barra", action="store_true", help="mostra a barra de estado no topo da tela (ver docs/barra-e-painel.md)")
     parser.add_argument("--check", action="store_true", help="confere o ambiente e sai")
     return parser.parse_args()
 

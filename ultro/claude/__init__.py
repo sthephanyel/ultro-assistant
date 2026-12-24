@@ -1,6 +1,6 @@
 """Extra opcional: o Claude Code trabalhando em segundo plano enquanto você conversa com o Ultro.
 
-Ligar: ULTRO_CLAUDE=on no .env (ver README, seção "Extra: Claude Code"). Tudo aqui é independente do resto:
+Ligar: ULTRO_CLAUDE=on no .env (ver docs/claude-code.md). Tudo aqui é independente do resto:
 - runner.py: executor genérico de tarefas externas (não conhece o Claude);
 - adapter.py: como chamar o `claude -p` e entender a saída dele;
 - router.py: as frases por voz e o texto falado.

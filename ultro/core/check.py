@@ -104,7 +104,7 @@ def check_claude(env):
     except ValueError as exc:
         return (WARN, "Claude Code (extra)", str(exc))
     if not on:
-        return (OK, "Claude Code (extra)", "desligado (opcional; em segundo plano e só leitura: ULTRO_CLAUDE=on, ver README)")
+        return (OK, "Claude Code (extra)", "desligado (opcional; em segundo plano e só leitura: ULTRO_CLAUDE=on, ver docs/claude-code.md)")
     if not claude.available():
         return (WARN, "Claude Code (extra)", "ligado, mas o comando claude não está no PATH: instale e faça login nesta máquina")
     from ultro.claude.router import load_requests
@@ -165,7 +165,7 @@ def check_overlay(probe):
     error = probe()
     if error is None:
         return (OK, "barra de estado", "PySide6 e layer-shell carregam")
-    return (WARN, "barra de estado", f"{error} (ver README: Barra de estado)")
+    return (WARN, "barra de estado", f"{error} (ver docs/barra-e-painel.md)")
 
 
 def run(use_ai: bool = True, use_voice: bool = True, env=None, sherpa_version=None,

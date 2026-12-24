@@ -11,7 +11,7 @@ Medido com voz sintética (Piper) no reconhecedor real: "Ultro" é transcrito co
 "E outro". Por isso os apelidos padrão incluem "outro" e "otro". Consequência INEVITÁVEL com esse nome: uma frase que
 comece com "outro ..." (por exemplo "outro dia eu fui ao mercado") ativa o Ultro. Se isso incomodar, escolha um nome
 menos comum no `.env` (ULTRO_WAKE_WORD). Um detector acústico (KeywordSpotter do sherpa-onnx) foi testado e não serve: os
-modelos existentes são de inglês e de chinês (ver README).
+modelos existentes são de inglês e de chinês (ver docs/ferramentas.md).
 
 Quando a frase passa SEM a palavra:
 - há uma confirmação pendente (`Gate.live()`): "sim, pode ir" não pode exigir o nome;
