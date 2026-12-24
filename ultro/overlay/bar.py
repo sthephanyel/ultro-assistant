@@ -500,7 +500,7 @@ def run(socket_path: str | None, parent_pid: int | None, demo: str | None = None
             bar.apply("state", steps[index["n"] % len(steps)])
             index["n"] += 1
 
-        sample = ["$ daily-report.py --dias 1", "◆ skill daily-summary", "· lendo daily.json",
+        sample = ["$ daily-report.py --days 1", "◆ skill daily-summary", "· lendo daily.json",
                   "· procurando em arquivos", "· escrevendo a resposta"]
         counter = {"n": 0}
 

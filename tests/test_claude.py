@@ -118,7 +118,7 @@ class AdapterTest(unittest.TestCase):
     def test_describe_shows_what_runs_and_never_what_was_read(self):
         from ultro.claude.adapter import describe
 
-        self.assertEqual(describe("Bash", {"command": "daily-report.py   --dias 1"}), "$ daily-report.py --dias 1")
+        self.assertEqual(describe("Bash", {"command": "daily-report.py   --days 1"}), "$ daily-report.py --days 1")
         self.assertEqual(describe("Skill", {"skill": "resumo"}), "◆ skill resumo")
         self.assertEqual(describe("Read", {"file_path": "/home/x/clientes/ACME-contrato.pdf"}), "· lendo ACME-contrato.pdf")
         self.assertEqual(describe("Grep", {"pattern": "CNPJ do cliente 12345"}), "· procurando em arquivos")

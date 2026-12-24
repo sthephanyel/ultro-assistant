@@ -34,9 +34,8 @@ VOICE_RULES = (
 )
 # Pedido livre (texto da fala): sem Bash e sem ler segredos. Verificado no `claude -p` 2.1.355: o padrão precisa ser
 # `Read(//caminho/absoluto/**)` (com `//`; `/x` é relativo à pasta de trabalho) e vale também para Glob e Grep.
-SENSITIVE_DIRS = (".ssh", ".gnupg", ".aws", ".kube", ".docker", ".config/gh", ".config/app", ".config/Nextcloud",
-                  ".local/share/keyrings", ".mozilla", ".config/google-chrome", ".config/chromium", ".claude/projects",
-                  ".claude/session-env", ".cache/ultro/claude")
+SENSITIVE_DIRS = (".ssh", ".gnupg", ".aws", ".kube", ".docker", ".config", ".local/share/keyrings", ".mozilla",
+                  ".claude/projects", ".claude/session-env", ".cache/ultro/claude")  # ".config": tokens de CLIs e apps, inteira
 SENSITIVE_FILES = (".netrc", ".pgpass", ".git-credentials", ".claude/.credentials.json", ".claude.json",
                    ".claude/history.jsonl", ".bash_history", ".zsh_history", ".python_history")
 SENSITIVE_GLOBS = ("**/.env", "**/.env.*", "**/*.pem", "**/*.key", "**/*.p12", "**/*.pfx", "**/id_rsa*", "**/id_ed25519*",
