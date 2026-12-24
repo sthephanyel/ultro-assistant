@@ -2,7 +2,9 @@
 
 import io
 import json
+import os
 import unittest
+from unittest.mock import patch
 import urllib.error
 
 from ultro import tools
@@ -84,24 +86,30 @@ class ContextTest(unittest.TestCase):
         self.assertEqual(weather.weather_context("Quem é você?", urlopen=urlopen), "")
 
     def test_block_has_data_in_portuguese(self):
-        block = weather.weather_context("Como está o tempo?", urlopen=ok_urlopen())
+        block = weather.weather_context("Como está o tempo em Fortaleza?", urlopen=ok_urlopen())
         self.assertTrue(block.startswith("[") and block.endswith("]"))
-        for expected in ("Recife", "33 graus", "sensação de 37", "céu limpo", "sem chuva agora",
+        for expected in ("Fortaleza", "33 graus", "sensação de 37", "céu limpo", "sem chuva agora",
                          "umidade 50 por cento", "Hoje: mínima 26, máxima 33", "chance de chuva 20 por cento",
                          "Amanhã: mínima 26, máxima 34", "não leia este bloco"):
             self.assertIn(expected, block)
 
-    def test_without_a_place_uses_recife_and_skips_geocoding(self):
+    def test_without_a_place_uses_the_configured_default(self):
         seen = []
-        block = weather.weather_context("Vai chover hoje, senhor Fulano?", urlopen=ok_urlopen(seen))
-        self.assertEqual(len(seen), 1)  # só a previsão
-        url, timeout = seen[0]
-        self.assertTrue(url.startswith(weather.FORECAST_URL))
-        self.assertIn("latitude=-8.0476", url)
-        self.assertIn("longitude=-34.8770", url)
-        self.assertNotIn("Fulano", url)
-        self.assertLessEqual(timeout, 5.0)
-        self.assertIn("Recife", block)
+        with patch.dict(os.environ, {weather.ENV_PLACE: "Fortaleza"}):
+            block = weather.weather_context("Vai chover hoje, senhor Fulano?", urlopen=ok_urlopen(seen))
+        self.assertEqual(len(seen), 2)  # geocoding da cidade padrão + previsão
+        self.assertIn("name=fortaleza", seen[0][0].lower())
+        self.assertNotIn("Fulano", seen[0][0] + seen[1][0])
+        self.assertLessEqual(seen[1][1], 5.0)
+        self.assertIn("Fortaleza", block)
+
+    def test_without_a_place_and_without_a_default_asks_for_the_city(self):
+        seen = []
+        with patch.dict(os.environ, {}, clear=False) as env:
+            env.pop(weather.ENV_PLACE, None)
+            block = weather.weather_context("Como está o tempo?", urlopen=ok_urlopen(seen))
+        self.assertEqual(seen, [])  # nada vai à internet sem cidade
+        self.assertIn("Peça a cidade", block)
 
     def test_spoken_place_is_geocoded_and_its_coordinates_are_used(self):
         seen = []
@@ -110,7 +118,6 @@ class ContextTest(unittest.TestCase):
         self.assertIn("name=fortaleza", seen[0][0])
         self.assertIn("latitude=-3.71722", seen[1][0])
         self.assertIn("Clima em Fortaleza (Ceará)", block)
-        self.assertNotIn("Recife", block)
 
     def test_only_the_place_name_goes_to_the_geocoder_not_the_whole_speech(self):
         seen = []
@@ -121,27 +128,26 @@ class ContextTest(unittest.TestCase):
     def test_unknown_place_is_reported_not_replaced_by_the_default(self):
         block = weather.weather_context("Como está o clima em Xablau?", urlopen=ok_urlopen(geocoding={"results": None}))
         self.assertIn("Não encontrei o lugar \"xablau\"", block)
-        self.assertNotIn("Recife", block)
         self.assertIn("Não invente nem use outro lugar", block)
 
     def test_failure_tells_the_model_not_to_invent(self):
         def urlopen(url, timeout):
             raise urllib.error.URLError("sem rede")
         with self.assertLogs("ultro.weather", "WARNING"):
-            block = weather.weather_context("Como está o clima?", urlopen=urlopen)
+            block = weather.weather_context("Como está o clima em Fortaleza?", urlopen=urlopen)
         self.assertIn("FALHOU", block)
         self.assertIn("não invente", block)
 
     def test_unexpected_payload_is_a_failure_not_a_crash(self):
-        def urlopen(url, timeout):
-            return FakeResponse(b'{"erro": true}')
+        def urlopen(url, timeout):  # a cidade é achada, mas a previsão vem num formato inesperado
+            return FakeResponse(json.dumps(GEOCODE_FORTALEZA).encode() if url.startswith(weather.GEOCODING_URL) else b'{"erro": true}')
         with self.assertLogs("ultro.weather", "WARNING"):
-            self.assertIn("FALHOU", weather.weather_context("Como está o clima?", urlopen=urlopen))
+            self.assertIn("FALHOU", weather.weather_context("Como está o clima em Fortaleza?", urlopen=urlopen))
 
     def test_unknown_weather_code_does_not_break(self):
         data = json.loads(json.dumps(SAMPLE))
         data["current"]["weather_code"] = 123
-        self.assertIn("condição desconhecida", weather.describe(data, weather.DEFAULT_PLACE))
+        self.assertIn("condição desconhecida", weather.describe(data, weather.Place("Fortaleza", -3.7, -38.5, "America/Fortaleza")))
 
     def test_context_for_joins_known_tools(self):
         self.assertEqual(tools.context_for("Quem é você?"), "")

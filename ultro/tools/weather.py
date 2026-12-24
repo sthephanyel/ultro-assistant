@@ -1,7 +1,7 @@
 """Clima pela Open-Meteo (gratuita, sem chave).
 
 Só dispara quando a fala tem palavras de clima (gatilho local, sem LLM).
-- Sem lugar na fala ("como está o tempo?"): usa Recife (PE), o padrão.
+- Sem lugar na fala ("como está o tempo?"): usa `ULTRO_PLACE` (nome da cidade, no .env). Sem ele, pede a cidade.
 - Com lugar ("e em Fortaleza?", "vai chover em São Paulo amanhã?"): acha o lugar
   pelo geocoding da Open-Meteo e consulta o clima dele.
 
@@ -15,6 +15,7 @@ import json
 import logging
 import re
 import time
+import os
 import unicodedata
 import urllib.parse
 import urllib.request
@@ -36,8 +37,7 @@ class Place:
     timezone: str
 
 
-# Lugar usado quando a fala não cita nenhum. Para mudar o padrão, edite aqui.
-DEFAULT_PLACE = Place("Recife", -8.0476, -34.8770, "America/Recife")
+ENV_PLACE = "ULTRO_PLACE"  # cidade usada quando a fala não cita nenhuma (achada pelo mesmo geocoding do lugar falado)
 
 # Sobre a fala sem acentos e em minúsculas. "tempo" sozinho NÃO dispara ("quanto
 # tempo falta"): só "como/qual ... tempo" e "previsão do tempo".
@@ -170,18 +170,20 @@ def weather_context(text: str, urlopen=urllib.request.urlopen) -> str:
         return ""
     started = time.monotonic()
     spoken = extract_place(text)
-    label = spoken or DEFAULT_PLACE.name
+    wanted = spoken or os.environ.get(ENV_PLACE, "").strip()
+    if not wanted:
+        return ("[A pessoa não disse a cidade e não há cidade padrão configurada. Peça a cidade antes de falar do clima. "
+                "Não invente temperatura nem previsão.]")
+    label = wanted
     try:
-        place = DEFAULT_PLACE
-        if spoken:
-            place = geocode(spoken, urlopen)
-            if place is None:
-                log.info("lugar não encontrado no geocoding (%.1f s)", time.monotonic() - started)
-                return (
-                    f"[Não encontrei o lugar \"{spoken}\" para consultar o clima. Diga que não encontrou "
-                    "e peça para repetir o nome da cidade. Não invente nem use outro lugar.]"
-                )
-            label = place.name
+        place = geocode(wanted, urlopen)
+        if place is None:
+            log.info("lugar não encontrado no geocoding (%.1f s)", time.monotonic() - started)
+            return (
+                f"[Não encontrei o lugar \"{wanted}\" para consultar o clima. Diga que não encontrou "
+                "e peça para repetir o nome da cidade. Não invente nem use outro lugar.]"
+            )
+        label = place.name
         body = describe(_get_json(_forecast_url(place), urlopen), place)
     except Exception as exc:
         log.warning("consulta de clima falhou após %.1f s: %r", time.monotonic() - started, exc)
