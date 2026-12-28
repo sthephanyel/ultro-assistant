@@ -19,6 +19,7 @@ from ultro.core import config
 from ultro.chat import llm, memory
 from ultro.voice import bargein, voiceid
 from ultro.actions import shell
+from ultro.core import db
 from ultro.tools import arquivos, gitlocal, health, logs, named
 
 OK, WARN, MISSING = "ok", "aviso", "falta"
@@ -31,6 +32,15 @@ def check_env_file(path: Path):
     if path.stat().st_mode & (stat.S_IRWXG | stat.S_IRWXO):
         results.append((WARN, ".env permissões", f"legível por outros usuários; rode: chmod 600 {path}"))
     return results
+
+
+def check_agenda(path: Path | None = None):
+    path = path or Path(os.environ.get(db.ENV) or db.DB_FILE).expanduser()
+    if not path.exists():
+        return (OK, "agenda", "sem lembretes ainda (o arquivo ultro.db é criado no primeiro uso)")
+    if path.stat().st_mode & (stat.S_IRWXG | stat.S_IRWXO):
+        return (WARN, "agenda", f"{path.name} legível por outros usuários; rode: chmod 600 {path}")
+    return (OK, "agenda", f"{path.name} com permissão restrita")
 
 
 def check_memory(path: Path = memory.MEMORY_FILE):
@@ -191,6 +201,7 @@ def run(use_ai: bool = True, use_voice: bool = True, env=None, sherpa_version=No
         results.append(check_api_key(env))
         results.append(check_files("persona", [llm.PERSONA_FILE], MISSING, ""))
         results.append(check_memory())
+        results.append(check_agenda())
         results.extend([check_github(env), check_git_dirs(), check_search(env), check_files_dir(env), check_shell(), check_dev_lists(), check_voice_id(), check_barge_in(env), check_claude(env)])
     if use_voice:
         voice_files = ([tts.VOICE_DIR / "tokens.txt", tts.VOICE_DIR / "espeak-ng-data",

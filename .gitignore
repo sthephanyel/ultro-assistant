@@ -20,6 +20,11 @@ memory.md
 # Log de diagnóstico
 logs/
 
+# Agenda e estado local (SQLite): lembretes pessoais, fora do git
+ultro.db
+ultro.db-wal
+ultro.db-shm
+
 # Tarefas pessoais
 tasks.md
 

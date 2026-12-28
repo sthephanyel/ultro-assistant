@@ -7,13 +7,15 @@ from unittest import mock
 
 from ultro import tools
 from ultro.actions.abilities import ABILITIES, abilities_prompt, help_reply, is_help
+from ultro.actions.agenda import Agenda
 from ultro.actions.commands import Commands
 from ultro.actions.timers import Timers
 from ultro.actions.gate import Gate
+from ultro.core.db import Database
 from ultro.actions.tasks import Tasks
 from ultro.tools import health, logs, web
 
-COMMANDS = {"timers", "filewrite", "shell"}  # capacidades tratadas por ultro/actions/commands.py, não por TOOLS
+COMMANDS = {"timers", "agenda", "filewrite", "shell"}  # capacidades tratadas por ultro/actions/commands.py, não por TOOLS
 
 
 def _offline(*args, **kwargs):
@@ -39,7 +41,9 @@ class AbilitiesTest(unittest.TestCase):
                 patch.start()
                 self.addCleanup(patch.stop)
             os.environ.pop("TAVILY_API_KEY", None)  # nunca gastar a cota da busca num teste
-            commands = Commands(Gate(), Timers(), Tasks(Gate(), Path(tmp) / "tasks.md"))
+            gate = Gate()
+            commands = Commands(gate, Timers(), Tasks(gate, Path(tmp) / "tasks.md"),
+                                agenda=Agenda(gate, Database(Path(tmp) / "ultro.db")))
             for key, (_, examples) in ABILITIES.items():
                 for phrase in examples:
                     with self.subTest(key=key, phrase=phrase):

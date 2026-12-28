@@ -32,7 +32,9 @@ from ultro.voice.tts import Voice, create_voice  # noqa: E402
 from ultro.core import log as ultro_log  # noqa: E402
 from ultro import tools  # noqa: E402
 from ultro import overlay  # noqa: E402
+from ultro.actions.agenda import Agenda  # noqa: E402
 from ultro.actions.commands import Commands  # noqa: E402
+from ultro.core.db import Database  # noqa: E402
 from ultro.voice import voiceid  # noqa: E402
 from ultro.voice.wake import WakeWord  # noqa: E402
 from ultro.voice.bargein import BargeIn  # noqa: E402
@@ -162,7 +164,10 @@ def run(use_ai: bool, use_voice: bool, use_bar: bool = False) -> None:
     stream = asr.create_stream(recognizer)
 
     chat = Chat(OpenRouter(), load_system(), context_for=tools.context_for) if use_ai else None
-    commands = Commands() if use_ai else None  # timers, tarefas e confirmações: tratados antes da LLM
+    commands = None
+    if use_ai:  # timers, agenda, tarefas e confirmações: tratados antes da LLM
+        commands = Commands()
+        commands.agenda = Agenda(commands.gate, Database())
     claude_jobs = open_claude(commands) if commands else None  # extra opcional (ULTRO_CLAUDE=on): ver ultro/claude
     vid = enable_voice_id(commands) if commands else None
     wake = WakeWord.from_env() if chat else None  # ULTRO_WAKE_WORD: sem o nome, a frase é descartada aqui, sem ir à LLM

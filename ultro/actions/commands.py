@@ -1,7 +1,7 @@
 """Comandos por voz que o código trata ANTES da LLM (a fala não vai ao modelo).
 
-Ordem: (1) resposta a uma confirmação pendente, (2) ajuda ("o que você sabe fazer?"), (3) timers, (4) tarefas,
-(5) criar arquivo, (6) comando cadastrado. Devolve o texto
+Ordem: (1) resposta a uma confirmação pendente, (2) ajuda ("o que você sabe fazer?"), (3) agenda (antes dos timers: "às nove horas" não é um timer de nove horas), (4) timers,
+(5) tarefas, (6) criar arquivo, (7) comando cadastrado. Devolve o texto
 a falar, ou None se a fala não é um comando (aí segue para a LLM).
 
 Só o código decide executar algo, e só a partir da fala do usuário: um texto vindo da
@@ -13,6 +13,7 @@ from __future__ import annotations
 import logging
 
 from ultro.actions.abilities import help_reply, is_help
+from ultro.actions.agenda import Agenda
 from ultro.actions.filewriter import FileWriter
 from ultro.actions.gate import Gate
 from ultro.actions.shell import Shell
@@ -24,12 +25,14 @@ log = logging.getLogger("ultro.commands")
 
 class Commands:
     def __init__(self, gate: Gate | None = None, timers: Timers | None = None, tasks: Tasks | None = None,
-                 files: FileWriter | None = None, shell: Shell | None = None, extensions=()) -> None:
+                 files: FileWriter | None = None, shell: Shell | None = None, extensions=(),
+                 agenda: Agenda | None = None) -> None:
         self.gate = gate or Gate()
         self.timers = timers or Timers()
         self.tasks = tasks or Tasks(self.gate)
         self.files = files or FileWriter(self.gate)
         self.shell = shell or Shell(self.gate)
+        self.agenda = agenda  # None nos testes: eles nunca tocam o banco real (ultro.db)
         # extras opcionais (ex.: ultro/claude): objetos com handle(texto), next_notice(), close() e `private`
         self.extensions = list(extensions)
         self.private = False  # a última resposta veio de um extra e não pode ir à memória da conversa
@@ -55,7 +58,10 @@ class Commands:
             if reply is not None:
                 self.private = bool(getattr(extension, "private", False))
                 return reply
-        for handler in (self.timers.handle, self.tasks.handle, self.files.handle, self.shell.handle):
+        handlers = (self.timers.handle, self.tasks.handle, self.files.handle, self.shell.handle)
+        if self.agenda:
+            handlers = (self.agenda.handle, *handlers)
+        for handler in handlers:
             try:
                 reply = handler(text)
             except Exception:
@@ -74,6 +80,10 @@ class Commands:
         due = self.timers.pop_due()
         if due is not None:
             return due, "alert"
+        if self.agenda:
+            due = self.agenda.pop_due()
+            if due is not None:
+                return due, "alert"
         for extension in self.extensions:
             notice = extension.next_notice()
             if notice is not None:
@@ -81,6 +91,8 @@ class Commands:
         return None
 
     def close(self) -> None:
+        if self.agenda:
+            self.agenda.close()
         for extension in self.extensions:
             try:
                 extension.close()

@@ -46,6 +46,10 @@ ABILITIES: dict[str, tuple[str, tuple[str, ...]]] = {
     "filewrite": ("criar um arquivo de texto novo na sua pasta de arquivos, com confirmação por voz",
                   ("crie o arquivo ideias com o texto comprar um domínio",)),
     "shell": ("rodar um comando que você cadastrou no arquivo comandos.txt, com confirmação por voz", ("rode o comando testes",)),
+    "agenda": ("agendar lembretes por data e hora, que continuam valendo se o Ultro for fechado, e listar ou cancelar; "
+               "repete todo dia, de segunda a sexta ou toda semana",
+               ("me lembra amanhã às nove de ligar para o João", "me avisa todo dia às oito e meia de tomar o remédio",
+                "quais são os meus compromissos?")),
     "timers": ("criar timers, lembretes e Pomodoro, listar e cancelar",
                ("faça um timer de cinco minutos", "me avise daqui a dez minutos para tomar água", "inicie um Pomodoro")),
 }
