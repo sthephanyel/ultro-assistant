@@ -50,7 +50,7 @@ CONTROL_MAX_WORDS = 5
 # Modo conversa: tudo o que você fala vai ao mesmo Claude Code (mesma sessão) até você sair. Entra com confirmação; cada fala
 # que parece uma AÇÃO (gravar, executar, apagar...) pede confirmação de novo; sai por frase, inatividade ou limite de turnos.
 CONVERSATION_IDLE, CONVERSATION_TURNS = 300.0, 40
-_BYE = re.compile(r"\b(tchau|ate logo|ate mais|encerra|encerrar|encerre|terminar|termine|fim da conversa|sair da conversa|"
+_BYE = re.compile(r"\b(tchau|chao|ciao|xau|adeus|ate logo|ate mais|encerra|encerrar|encerre|terminar|termine|fim da conversa|sair da conversa|"
                   r"chega de conversa|pode encerrar|obrigado claude|obrigada claude)\b")
 _ACTION = re.compile(r"\b(grav\w+|escrev\w+|cri[ae]\w*|apag\w+|delet\w+|remov\w+|exclu\w+|alter\w+|edit\w+|mud[ae]\w*|instal\w+|"
                      r"execut\w+|rod[ae]\w*|mand[ae]\w*|envi\w+|commit\w*|push|reinici\w+|deslig\w+|salv\w+|atualiz\w+|corrig\w+|"
@@ -69,7 +69,7 @@ SIMILAR_UNNAMED, SIMILAR_NAMED, SIMILAR_MARGIN, SIMILAR_MIN_CHARS = 0.88, 0.70, 
 # Controles SEM o nome: só valem quando há o que controlar (tarefa em andamento ou resultado pendente) e só como frase
 # inteira, porque o reconhecedor erra o nome com frequência e "como está?" sozinho é conversa comum.
 # "me le o resultado", "me deu resultados", "mede os resultados", "qual o resultado", "o que ele achou"
-_U_RESULT = re.compile(rf"^(?:qual (?:foi )?|(?:me )?\w+ )?(?:o |os )?resultados?(?: da tarefa| da daily| dele| do {NAME_ANY})?$"
+_U_RESULT = re.compile(rf"^(?:qual (?:foi )?|(?:me )?(?!abr)\w+ )?(?:o |os )?resultados?(?: da tarefa| da daily| dele| do {NAME_ANY})?$"
                        r"|^(?:me )?(?:diz|diga|conta|fala) o que ele (?:achou|encontrou)$")
 _U_MORE = re.compile(r"^(?:continua|continue)(?: a leitura| lendo)?$|^o resto(?: do resultado)?$")
 _U_CANCEL = re.compile(rf"^(?:cancela|cancele|cancelar) (?:a |essa |o )?(?:tarefa(?: do {NAME_ANY})?|{NAME_ANY})$")
@@ -276,6 +276,7 @@ class ClaudeJobs:
         session = self._session
         self._set_mode(False)
         self.runner.cancel()
+        self.runner.forget_talk()  # o último turno da conversa não é "resultado" de tarefa: "abra o resultado" não o relê
         self._spoken = []
         forget_session(session)  # a sessão gravada pelo --resume some do disco
         log.info("conversa com o Claude Code encerrada (%d falas)", self._turns)

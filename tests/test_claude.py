@@ -263,6 +263,10 @@ class StubRunner:
             self.job.status = CANCELLED
         return self.cancelled
 
+    def forget_talk(self):
+        if self.job is not None and self.job.talk:
+            self.job = None
+
     def pop_finished(self):
         job = self.job
         if job and job.status in (DONE, ERROR) and not job.announced:
@@ -724,6 +728,23 @@ class ConversationTest(unittest.TestCase):
         self.assertTrue(self.runner.cancelled)
         self.forget.assert_called_once_with(session)
         self.assertFalse(self.commands.listening)
+
+    def test_heard_goodbyes_end_it(self):
+        for heard in ("Chao Claudi", "ciao Claudia", "xau claude", "adeus"):
+            with self.subTest(heard=heard):
+                self.open()
+                self.assertIn("Encerrei", self.commands.handle(heard))
+                self.assertFalse(self.jobs.conversing)
+
+    def test_last_conversation_turn_is_not_a_pending_result(self):
+        # regressão: "Abra o resultado" relia o "Tchau!" do último turno da conversa
+        self.open()
+        self.commands.handle("qual o maior arquivo do projeto")
+        self.finish("Tchau! Quando quiser, é só chamar.")
+        self.commands.handle("tchau, claude")
+        for heard in ("Abra o resultado", "o resultado", "resultado", "me lê o resultado"):
+            with self.subTest(heard=heard):
+                self.assertIsNone(self.commands.handle(heard))
 
     def test_idle_timeout_ends_it(self):
         self.open()

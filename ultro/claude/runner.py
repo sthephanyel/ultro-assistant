@@ -136,6 +136,11 @@ class JobRunner:
         threading.Thread(target=self._read, args=(job, proc), daemon=True).start()
         return job
 
+    def forget_talk(self) -> None:
+        """Esquece os turnos de conversa (job.talk): acabada a conversa, nenhum deles vale como "resultado" pendente."""
+        with self._lock:
+            self._jobs = [job for job in self._jobs if not job.talk]
+
     def cancel(self) -> bool:
         """Cancela a tarefa em andamento, se houver. Só mexe no processo que este executor criou."""
         proc = self._proc

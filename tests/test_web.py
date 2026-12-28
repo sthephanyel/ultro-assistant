@@ -148,6 +148,16 @@ class FetchTest(WebCase):
                 self.assertNotIn("p{}", block)
         self.assertEqual(set(opened), {"https://docs.python.org/3/whatsnew"})
 
+    def test_open_without_number_opens_the_first(self):
+        self.search_first()
+        opened = []
+        for phrase in ("Abra o resultado", "abra o link"):
+            with self.subTest(phrase=phrase):
+                block = web.webfetch_context(phrase, lambda u: opened.append(u) or ("text/plain", b"ok"), clock=lambda: 1.0)
+                self.assertIn("resultado número um", block)
+        self.assertEqual(len(set(opened)), 1)
+        self.assertEqual(web.webfetch_context("o resultado do jogo", lambda u: ("text/plain", b"x"), clock=lambda: 1.0), "")
+
     def test_only_urls_from_the_last_search_are_opened(self):
         self.search_first()
         opened = []

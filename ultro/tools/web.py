@@ -51,6 +51,7 @@ _FETCH_NUM = re.compile(
     r"\b(?:abr\w*|leia|ler|resum\w*|detalh\w*|aprofund\w*)\b.{0,30}?\b(?:resultado|link|pagina|site|noticia|artigo)\s+(?:numero\s+)?(\d+)\b")
 _FETCH_ORD = re.compile(
     r"\b(?:abr\w*|leia|ler|resum\w*|detalh\w*|aprofund\w*)\b.{0,30}?\b(primeir|segund|terceir|quart)\w*\s+(?:resultado|link|pagina|site|noticia|artigo)\b")
+_FETCH_BARE = re.compile(r"^\s*(?:\w+\s+)?abr\w*\s+(?:o\s+|um\s+)?(?:resultado|link)\s*$")  # "abra o resultado": o primeiro
 _ORDINAL = {"primeir": 1, "segund": 2, "terceir": 3, "quart": 4}
 _TASKS = re.compile(r"\btarefas?\b")
 
@@ -263,6 +264,8 @@ def _wanted(words: str) -> int | None:
         return int(m[1])
     if m := _FETCH_ORD.search(words):
         return _ORDINAL[m[1]]
+    if _FETCH_BARE.match(words):
+        return 1  # sem número: o primeiro (só abre uma URL que veio da busca, como com o número)
     return None
 
 
