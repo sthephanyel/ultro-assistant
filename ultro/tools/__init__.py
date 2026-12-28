@@ -35,7 +35,7 @@ from ultro.tools.quotes import quotes_context
 from ultro.tools.status import status_context
 from ultro.tools.system import system_context
 from ultro.tools.weather import weather_context
-from ultro.tools.web import webfetch_context, websearch_context
+from ultro.tools.web import autosearch_context, webfetch_context, websearch_context
 
 log = logging.getLogger("ultro.tools")
 
@@ -47,10 +47,11 @@ TOOLS = (
     ("logs", logs_context), ("lastcmd", lastcmd_context),
     # por último: são os blocos maiores (até ~1500 caracteres); com MAX_BLOCKS cheio, os menores têm prioridade
     ("files", arquivos_context), ("websearch", websearch_context), ("webfetch", webfetch_context),
+    ("autosearch", autosearch_context),  # só se nenhuma outra respondeu: ver context_for
 )
 # Blocos com conteúdo de fora ou do seu disco passam por redact() antes de ir ao modelo. Ficam de fora: calc (um resultado de
 # 16 dígitos passaria no Luhn por acaso), brasil (o CNPJ é o que você pediu) e as consultas de número, clima e hora.
-REDACTED = frozenset({"websearch", "webfetch", "files", "github", "gitlocal", "system", "tasks", "docker", "ports", "health", "logs", "lastcmd"})
+REDACTED = frozenset({"websearch", "autosearch", "webfetch", "files", "github", "gitlocal", "system", "tasks", "docker", "ports", "health", "logs", "lastcmd"})
 MAX_BLOCKS = 3
 MAX_CHARS = 3000
 
@@ -59,6 +60,8 @@ def context_for(text: str, tools=TOOLS) -> str:
     """Blocos de dados externos relevantes para a fala ("" se nenhum)."""
     blocks = []
     for name, tool in tools:
+        if name == "autosearch" and blocks:  # outra ferramenta já respondeu: não sai nenhuma consulta extra para a internet
+            continue
         try:
             block = tool(text)
         except Exception:

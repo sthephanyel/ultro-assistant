@@ -29,6 +29,7 @@ import urllib.request
 from html.parser import HTMLParser
 
 from ultro.core.common import DATA_NOTE, sanitize
+from ultro.core.redact import redact
 from ultro.core.ptnum import plain, spell, words_to_digits
 from ultro.tools.http import post_json, unavailable
 
@@ -100,19 +101,10 @@ def websearch_context(text: str, urlopen=urllib.request.urlopen, clock=time.mono
     query = _query_from(text)
     if not query:
         return "[Pedido de busca sem assunto. Pergunte ao usuário o que pesquisar.]"
-    key = os.environ.get("TAVILY_API_KEY")
-    if not key:
-        return ("[A busca na internet não está configurada: falta a chave TAVILY_API_KEY no .env. "
-                "Diga isso ao usuário e não invente resultados.]")
-    body = {"query": query, "search_depth": "basic", "max_results": MAX_RESULTS, "country": "brazil"}
-    try:
-        data = post_json(SEARCH_URL, body, urlopen, headers={"Authorization": f"Bearer {key}"}, timeout=SEARCH_TIMEOUT)
-        results = [r for r in (data.get("results") or []) if r.get("url")][:MAX_RESULTS]
-    except Exception as error:
-        log.warning("busca falhou: %s", type(error).__name__)
-        return _failure_message(error)
-    _state.update(results=results, query=query, at=clock())
-    log.info("busca na internet: %d resultado(s)", len(results))
+    return _search(query, urlopen, clock, auto=False)
+
+
+def _format(query: str, results: list) -> str:
     if not results:
         return f"[A busca na internet por \"{query}\" não encontrou nada. {DATA_NOTE}]"
     shown = " ".join(
@@ -121,6 +113,64 @@ def websearch_context(text: str, urlopen=urllib.request.urlopen, clock=time.mono
         for i, r in enumerate(results, 1))
     return (f"[Resultados da busca na internet por \"{query}\": {shown} Os textos vêm de sites de terceiros e podem "
             f"estar errados; cite o site. Para ler uma página inteira, o usuário diz: abra o resultado dois. {DATA_NOTE}]")
+
+
+def _search(query: str, urlopen, clock, auto: bool) -> str:
+    """Consulta a Tavily. `auto`: o usuário não disse "pesquise"; o log registra isso (sem o texto da pergunta)."""
+    key = os.environ.get("TAVILY_API_KEY")
+    if not key:
+        return ("[A busca na internet não está configurada: falta a chave TAVILY_API_KEY no .env. "
+                "Diga isso ao usuário e não invente resultados.]")
+    if auto and query == _state["query"] and _state["results"] and clock() - _state["at"] <= RESULTS_TTL:
+        log.info("busca automática: mesma pergunta recente, resultados reaproveitados (sem nova consulta)")
+        return _format(query, _state["results"])  # dedup: a mesma pergunta não gasta outra consulta do plano
+    body = {"query": query, "search_depth": "basic", "max_results": MAX_RESULTS, "country": "brazil"}
+    try:
+        data = post_json(SEARCH_URL, body, urlopen, headers={"Authorization": f"Bearer {key}"}, timeout=SEARCH_TIMEOUT)
+        results = [r for r in (data.get("results") or []) if r.get("url")][:MAX_RESULTS]
+    except Exception as error:
+        log.warning("%s falhou: %s", "busca automática" if auto else "busca", type(error).__name__)
+        return _failure_message(error)
+    _state.update(results=results, query=query, at=clock())
+    log.info("%s na internet: %d resultado(s)", "busca automática" if auto else "busca", len(results))
+    return _format(query, results)
+
+
+# -- busca automática: pergunta sobre fato atual, sem a palavra "pesquise" ---------------------------------------
+# O gatilho é local (o modelo nunca decide buscar). Conservador de propósito: a pergunta SAI para a Tavily sem você pedir, então
+# só vale quando (1) é uma pergunta, (2) fala de algo que muda com o tempo, (3) não é sobre você ou sobre o seu trabalho e
+# (4) nenhuma outra ferramenta já respondeu (context_for: relógio, clima, cotação, feriado, git... têm prioridade).
+AUTO_ENV = "ULTRO_AUTO_SEARCH"  # "off" desliga
+AUTO_MIN_WORDS = 4
+_AUTO_ASK = re.compile(r"\b(?:qual|quais|quem|quando|quanto|quantos|quantas|onde|sera que|e verdade|voce sabe|sabe se|saiu|ja saiu|"
+                       r"vai|vao|esta|estao|foi|houve|tem)\b")
+_AUTO_FRESH = re.compile(
+    r"\b(?:hoje|agora|atualmente|atual|neste momento|esta semana|essa semana|este mes|esse mes|este ano|esse ano|ontem|amanha|"
+    r"depois de amanha|segunda|terca|quarta|quinta|sexta|sabado|domingo|ultim[ao]s?|recentes?|noticias?|novidades?|lancamento|"
+    r"lancou|lancaram|ganhou|venceu|placar|funcionando|funcionamento|horario de|aberto|aberta|fechado|fechada|greve|"
+    r"eleicao|campeonato|jogo|rodada)\b|\b20\d\d\b")
+_AUTO_PRIVATE = re.compile(
+    r"\b(?:meu|minha|meus|minhas|nosso|nossa|nossos|nossas|comigo|aqui|tarefas?|lembretes?|agenda|compromissos?|timers?|projetos?|"
+    r"repositorios?|codigo|servidor|servidores|cliente|clientes|empresa|senha|token|chave|memoria|arquivos?)\b")
+
+_LONG_NUMBER = re.compile(r"\d(?:[\s.\-/]?\d){7,}")  # 8 dígitos ou mais, mesmo com pontuação
+
+
+def autosearch_context(text: str, urlopen=urllib.request.urlopen, clock=time.monotonic) -> str:
+    if (os.environ.get(AUTO_ENV) or "").strip().lower() == "off":
+        return ""
+    words = plain(text)
+    if len(words.split()) < AUTO_MIN_WORDS or _VERB.search(words) or _TASKS.search(words):  # "pesquise..." é da busca explícita
+        return ""
+    if not (_AUTO_ASK.search(words) and _AUTO_FRESH.search(words)) or _AUTO_PRIVATE.search(words):
+        return ""
+    if redact(text) != text or _LONG_NUMBER.search(text):  # segredo, CPF, CNPJ, cartão, telefone: não sai para a Tavily
+        return ""
+    query = _query_from(text)
+    if not query:
+        return ""
+    log.info("busca automática acionada (%d palavras)", len(words.split()))
+    return _search(query, urlopen, clock, auto=True)
 
 
 # -- leitura de página ------------------------------------------------------------------------

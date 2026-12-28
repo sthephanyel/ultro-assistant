@@ -127,6 +127,78 @@ class IntegrationTest(WebCase):
         self.assertEqual(tools.context_for("que horas são?").count("Resultado número"), 0)
 
 
+class AutoSearchTest(WebCase):
+    def test_current_fact_questions_search_by_themselves(self):
+        for phrase in ("Você sabe que na quinta feira o comércio vai estar funcionando", "quem ganhou o jogo ontem",
+                       "qual o resultado da rodada de hoje", "quando foi lançado o novo iPhone em 2026"):
+            with self.subTest(phrase=phrase):
+                web.reset()
+                seen = []
+                block = web.autosearch_context(phrase, fake_search(seen=seen), clock=lambda: 0.0)
+                self.assertIn("Resultados da busca na internet", block)
+                self.assertEqual(len(seen), 1)
+
+    def test_stays_quiet_when_it_is_not_a_current_fact_question(self):
+        for phrase in ("o que é um timer", "me explica como funciona o docker", "qual a minha agenda de hoje",
+                       "quais tarefas eu tenho hoje", "o que mudou hoje no repositório", "o servidor do cliente caiu hoje",
+                       "oi tudo bem hoje", "quem ganhou", "pesquise na internet quem ganhou o jogo ontem"):
+            with self.subTest(phrase=phrase):
+                seen = []
+                self.assertEqual(web.autosearch_context(phrase, fake_search(seen=seen)), "")
+                self.assertEqual(seen, [])
+
+    def test_nothing_that_looks_like_a_secret_or_document_leaves(self):
+        seen = []
+        phrase = "quem é o dono do cnpj 11.222.333/0001-81 hoje"
+        self.assertEqual(web.autosearch_context(phrase, fake_search(seen=seen)), "")
+        self.assertEqual(seen, [])
+
+    def test_can_be_turned_off(self):
+        with mock.patch.dict(os.environ, {web.AUTO_ENV: "off"}):
+            seen = []
+            self.assertEqual(web.autosearch_context("quem ganhou o jogo ontem", fake_search(seen=seen)), "")
+            self.assertEqual(seen, [])
+
+    def test_same_question_is_not_searched_twice(self):
+        seen = []
+        search = fake_search(seen=seen)
+        web.autosearch_context("quem ganhou o jogo ontem", search, clock=lambda: 0.0)
+        web.autosearch_context("quem ganhou o jogo ontem", search, clock=lambda: 5.0)
+        self.assertEqual(len(seen), 1)
+        web.autosearch_context("quem ganhou o jogo ontem", search, clock=lambda: web.RESULTS_TTL + 10)
+        self.assertEqual(len(seen), 2)
+
+    def test_results_can_be_opened_afterwards(self):
+        web.autosearch_context("quem ganhou o jogo ontem", fake_search(), clock=lambda: 1.0)
+        self.assertIn("resultado número um", web.webfetch_context("abra o resultado", lambda u: ("text/plain", b"ok"), clock=lambda: 2.0))
+
+    def test_is_logged_without_the_question_text(self):
+        with self.assertLogs("ultro.tools.web", level="INFO") as logs:
+            web.autosearch_context("quem ganhou o jogo ontem", fake_search(), clock=lambda: 0.0)
+        text = "\n".join(logs.output)
+        self.assertIn("busca automática acionada", text)
+        self.assertIn("busca automática na internet: 3 resultado(s)", text)
+        self.assertNotIn("ganhou", text)
+
+    def test_failure_is_reported_not_invented(self):
+        block = web.autosearch_context("quem ganhou o jogo ontem", http_error(429), clock=lambda: 0.0)
+        self.assertIn("FALHOU", block)
+
+    def test_does_not_search_when_another_tool_already_answered(self):
+        from ultro import tools
+        called = []
+        other = ("clock", lambda text: "[hora certa]")
+        auto = ("autosearch", lambda text: called.append(text) or "[busca]")
+        self.assertEqual(tools.context_for("quem ganhou o jogo hoje", (other, auto)), "[hora certa]")
+        self.assertEqual(called, [])
+        self.assertEqual(tools.context_for("quem ganhou o jogo hoje", (("clock", lambda t: ""), auto)), "[busca]")
+
+    def test_without_key_says_so(self):
+        with mock.patch.dict(os.environ):
+            os.environ.pop("TAVILY_API_KEY", None)
+            self.assertIn("não está configurada", web.autosearch_context("quem ganhou o jogo ontem", fake_search()))
+
+
 class FetchTest(WebCase):
     def search_first(self):
         web.websearch_context("pesquise na internet python", fake_search(), clock=lambda: 0.0)

@@ -41,6 +41,9 @@ ABILITIES: dict[str, tuple[str, tuple[str, ...]]] = {
               ("quais são as minhas tarefas?", "anote a tarefa comprar pão")),
     "websearch": ("pesquisar na internet e ler os principais resultados (a consulta vai à Tavily)",
                   ("pesquise na internet a previsão do dólar para amanhã", "pesquise sobre o lançamento do Python")),
+    "autosearch": ("buscar sozinho na internet quando você pergunta sobre algo de hoje ou recente que nenhuma outra ferramenta responde "
+                   "(a pergunta vai à Tavily; some com ULTRO_AUTO_SEARCH=off)",
+                   ("quem ganhou o jogo ontem?", "o comércio vai abrir na quinta-feira?")),
     "webfetch": ("abrir e resumir uma página dos resultados da última busca", ("abra o resultado dois", "leia o primeiro resultado")),
     "files": ("listar e ler arquivos de texto da sua pasta de arquivos", ("quais arquivos eu tenho?", "leia o arquivo notas")),
     "filewrite": ("criar um arquivo de texto novo na sua pasta de arquivos, com confirmação por voz",
