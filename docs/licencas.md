@@ -29,5 +29,5 @@ Conferido nos metadados dos pacotes instalados (versões de `requirements.txt` e
 
 ## Inspirações (sem código copiado)
 
-- OpenUltron (Apache-2.0): ideias de redigir segredos antes de enviar à nuvem e de ferramentas de leitura (detalhes em [decisoes.md](decisoes.md)). Nenhum código foi copiado.
+- [OpenUltron](https://github.com/codeWithNitish01/OpenUltron) (Apache-2.0) e [OpenJarvis](https://github.com/open-jarvis/OpenJarvis) (Apache-2.0), em que o OpenUltron se baseia: ideias de redigir segredos antes de enviar à nuvem, de ferramentas de leitura (detalhes em [decisoes.md](decisoes.md)), de agendador persistente em SQLite, de leitura de e-mail e envio de mensagens atrás de aprovação. Nenhum código foi copiado.
 - [coucou](https://github.com/louis-cfm/coucou) (MIT): a ideia de um painel que abre ao passar o mouse e deixa o clique passar pelo resto. Usa outra pilha; nenhum código foi aproveitado.
