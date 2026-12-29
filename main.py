@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import collections
 import logging
+import os
 import sys
 import threading
 import time
@@ -35,6 +36,8 @@ from ultro import overlay  # noqa: E402
 from ultro.actions.agenda import Agenda  # noqa: E402
 from ultro.actions.commands import Commands  # noqa: E402
 from ultro.core.db import Database  # noqa: E402
+from ultro.notify import alerts  # noqa: E402
+from ultro import notify  # noqa: E402
 from ultro.voice import voiceid  # noqa: E402
 from ultro.voice.wake import WakeWord  # noqa: E402
 from ultro.voice.bargein import BargeIn  # noqa: E402
@@ -122,6 +125,11 @@ def speak_reply(chat: Chat | None, voice: Voice | None, text: str, state: str = 
     print("\n")
 
 
+def _flag(name: str) -> bool:
+    """Opção ligada por padrão; só "off" desliga."""
+    return (os.environ.get(name) or "").strip().lower() != "off"
+
+
 def open_claude(commands: Commands):
     """Liga o extra do Claude Code se ULTRO_CLAUDE=on. Falha de configuração só avisa: o Ultro segue sem ele."""
     from ultro import claude as claude_extra
@@ -166,8 +174,13 @@ def run(use_ai: bool, use_voice: bool, use_bar: bool = False) -> None:
     chat = Chat(OpenRouter(), load_system(), context_for=tools.context_for) if use_ai else None
     commands = None
     if use_ai:  # timers, agenda, tarefas e confirmações: tratados antes da LLM
-        commands = Commands()
-        commands.agenda = Agenda(commands.gate, Database())
+        db = Database()
+        notifier = notify.from_env(db)  # Telegram (opcional): "manda no Telegram", lembretes e alerta de erro
+        commands = Commands(notifier=notifier, last_reply=chat.last_reply)
+        commands.agenda = Agenda(commands.gate, db)
+        commands.remind_by_message = _flag("ULTRO_TELEGRAM_REMINDERS")
+        if _flag("ULTRO_TELEGRAM_ALERTS") and alerts.install(notifier):
+            print("Alerta de erros por Telegram ligado.")
     claude_jobs = open_claude(commands) if commands else None  # extra opcional (ULTRO_CLAUDE=on): ver ultro/claude
     vid = enable_voice_id(commands) if commands else None
     wake = WakeWord.from_env() if chat else None  # ULTRO_WAKE_WORD: sem o nome, a frase é descartada aqui, sem ir à LLM

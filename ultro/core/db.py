@@ -47,6 +47,19 @@ MIGRATIONS: tuple[str, ...] = (
         late        INTEGER NOT NULL DEFAULT 0    -- 1 = avisou atrasado (o Ultro estava fechado ou ocupado)
     );
     """,
+    # 2: envios de notificação (só metadados: nunca o texto da mensagem)
+    """
+    CREATE TABLE notifications (
+        id      INTEGER PRIMARY KEY AUTOINCREMENT,
+        sent    REAL    NOT NULL,                 -- instante do envio (segundos desde 1970)
+        kind    TEXT    NOT NULL,                 -- user | reminder | alert
+        source  TEXT    NOT NULL DEFAULT '',      -- quem pediu (ex.: voz, agenda, claude)
+        chars   INTEGER NOT NULL,
+        ok      INTEGER NOT NULL,
+        error   TEXT    NOT NULL DEFAULT ''
+    );
+    CREATE INDEX notifications_recent ON notifications (kind, sent);
+    """,
 )
 
 

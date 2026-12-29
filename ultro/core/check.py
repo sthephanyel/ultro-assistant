@@ -43,6 +43,17 @@ def check_agenda(path: Path | None = None):
     return (OK, "agenda", f"{path.name} com permissão restrita")
 
 
+def check_telegram(env=None):
+    from ultro.notify.telegram import Telegram
+
+    channel, problem = Telegram.from_env(env)
+    if problem:
+        return (WARN, "Telegram", f"{problem}; o envio fica desligado")
+    if channel is None:
+        return (OK, "Telegram", "não configurado (opcional: TELEGRAM_BOT_TOKEN e TELEGRAM_CHAT_ID)")
+    return (OK, "Telegram", "configurado; só envia, para o chat fixo do .env (mensagens, lembretes e alerta de erros)")
+
+
 def check_memory(path: Path = memory.MEMORY_FILE):
     size = len(memory.read_memory(path))
     if size == 0:
@@ -202,6 +213,7 @@ def run(use_ai: bool = True, use_voice: bool = True, env=None, sherpa_version=No
         results.append(check_files("persona", [llm.PERSONA_FILE], MISSING, ""))
         results.append(check_memory())
         results.append(check_agenda())
+        results.append(check_telegram(env))
         results.extend([check_github(env), check_git_dirs(), check_search(env), check_files_dir(env), check_shell(), check_dev_lists(), check_voice_id(), check_barge_in(env), check_claude(env)])
     if use_voice:
         voice_files = ([tts.VOICE_DIR / "tokens.txt", tts.VOICE_DIR / "espeak-ng-data",

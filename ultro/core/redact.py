@@ -68,6 +68,9 @@ def _secret_values() -> list[str]:
     return sorted(values, key=len, reverse=True)  # o maior primeiro: um valor que contém outro não vira resto
 
 
+LONG_NUMBER = re.compile(r"\d(?:[\s.\-/]?\d){7,}")  # 8 dígitos ou mais, mesmo com pontuação: CPF, CNPJ, cartão, telefone
+
+
 def redact(text: str) -> str:
     """O texto sem segredos nem CPF/cartão. Idempotente: redigir de novo não muda nada."""
     if not text:

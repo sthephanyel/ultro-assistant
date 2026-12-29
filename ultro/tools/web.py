@@ -29,7 +29,7 @@ import urllib.request
 from html.parser import HTMLParser
 
 from ultro.core.common import DATA_NOTE, sanitize
-from ultro.core.redact import redact
+from ultro.core.redact import LONG_NUMBER, redact
 from ultro.core.ptnum import plain, spell, words_to_digits
 from ultro.tools.http import post_json, unavailable
 
@@ -153,9 +153,6 @@ _AUTO_PRIVATE = re.compile(
     r"\b(?:meu|minha|meus|minhas|nosso|nossa|nossos|nossas|comigo|aqui|tarefas?|lembretes?|agenda|compromissos?|timers?|projetos?|"
     r"repositorios?|codigo|servidor|servidores|cliente|clientes|empresa|senha|token|chave|memoria|arquivos?)\b")
 
-_LONG_NUMBER = re.compile(r"\d(?:[\s.\-/]?\d){7,}")  # 8 dígitos ou mais, mesmo com pontuação
-
-
 def autosearch_context(text: str, urlopen=urllib.request.urlopen, clock=time.monotonic) -> str:
     if (os.environ.get(AUTO_ENV) or "").strip().lower() == "off":
         return ""
@@ -164,7 +161,7 @@ def autosearch_context(text: str, urlopen=urllib.request.urlopen, clock=time.mon
         return ""
     if not (_AUTO_ASK.search(words) and _AUTO_FRESH.search(words)) or _AUTO_PRIVATE.search(words):
         return ""
-    if redact(text) != text or _LONG_NUMBER.search(text):  # segredo, CPF, CNPJ, cartão, telefone: não sai para a Tavily
+    if redact(text) != text or LONG_NUMBER.search(text):  # segredo, CPF, CNPJ, cartão, telefone: não sai para a Tavily
         return ""
     query = _query_from(text)
     if not query:

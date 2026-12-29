@@ -1,6 +1,6 @@
 """Comandos por voz que o código trata ANTES da LLM (a fala não vai ao modelo).
 
-Ordem: (1) resposta a uma confirmação pendente, (2) ajuda ("o que você sabe fazer?"), (3) agenda (antes dos timers: "às nove horas" não é um timer de nove horas), (4) timers,
+Ordem: (1) resposta a uma confirmação pendente, (2) ajuda ("o que você sabe fazer?"), (3) envio por mensagem ("manda no Telegram"), agenda (antes dos timers: "às nove horas" não é um timer de nove horas), (4) timers,
 (5) tarefas, (6) criar arquivo, (7) comando cadastrado. Devolve o texto
 a falar, ou None se a fala não é um comando (aí segue para a LLM).
 
@@ -16,9 +16,11 @@ from ultro.actions.abilities import help_reply, is_help
 from ultro.actions.agenda import Agenda
 from ultro.actions.filewriter import FileWriter
 from ultro.actions.gate import Gate
+from ultro.actions.send import Send
 from ultro.actions.shell import Shell
 from ultro.actions.tasks import Tasks
 from ultro.actions.timers import Timers
+from ultro.notify import Notifier
 
 log = logging.getLogger("ultro.commands")
 
@@ -26,13 +28,16 @@ log = logging.getLogger("ultro.commands")
 class Commands:
     def __init__(self, gate: Gate | None = None, timers: Timers | None = None, tasks: Tasks | None = None,
                  files: FileWriter | None = None, shell: Shell | None = None, extensions=(),
-                 agenda: Agenda | None = None) -> None:
+                 agenda: Agenda | None = None, notifier: Notifier | None = None, last_reply=None) -> None:
         self.gate = gate or Gate()
         self.timers = timers or Timers()
         self.tasks = tasks or Tasks(self.gate)
         self.files = files or FileWriter(self.gate)
         self.shell = shell or Shell(self.gate)
         self.agenda = agenda  # None nos testes: eles nunca tocam o banco real (ultro.db)
+        self.notifier = notifier or Notifier()  # sem canal: "manda no Telegram" só explica que falta configurar
+        self.send = Send(self.gate, self.notifier, last_reply)
+        self.remind_by_message = True  # lembrete que dispara também vai ao Telegram (ULTRO_TELEGRAM_REMINDERS=off desliga)
         # extras opcionais (ex.: ultro/claude): objetos com handle(texto), next_notice(), close() e `private`
         self.extensions = list(extensions)
         self.private = False  # a última resposta veio de um extra e não pode ir à memória da conversa
@@ -58,7 +63,7 @@ class Commands:
             if reply is not None:
                 self.private = bool(getattr(extension, "private", False))
                 return reply
-        handlers = (self.timers.handle, self.tasks.handle, self.files.handle, self.shell.handle)
+        handlers = (self.send.handle, self.timers.handle, self.tasks.handle, self.files.handle, self.shell.handle)
         if self.agenda:
             handlers = (self.agenda.handle, *handlers)
         for handler in handlers:
@@ -83,6 +88,8 @@ class Commands:
         if self.agenda:
             due = self.agenda.pop_due()
             if due is not None:
+                if self.remind_by_message and self.notifier.configured:
+                    self.notifier.send_async(due, kind="reminder", source="agenda")
                 return due, "alert"
         for extension in self.extensions:
             notice = extension.next_notice()

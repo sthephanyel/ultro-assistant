@@ -15,7 +15,7 @@ from ultro.core.db import Database
 from ultro.actions.tasks import Tasks
 from ultro.tools import health, logs, web
 
-COMMANDS = {"timers", "agenda", "filewrite", "shell"}  # capacidades tratadas por ultro/actions/commands.py, não por TOOLS
+COMMANDS = {"timers", "agenda", "telegram", "filewrite", "shell"}  # capacidades tratadas por ultro/actions/commands.py, não por TOOLS
 
 
 def _offline(*args, **kwargs):

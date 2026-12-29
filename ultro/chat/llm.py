@@ -195,6 +195,13 @@ class Chat:
         self.history.append({"role": "user", "content": user_text})
         self.history.append({"role": "assistant", "content": f"{SYSTEM_MARK} {redact(spoken)}"})
 
+    def last_reply(self) -> str:
+        """A última coisa que o Ultro falou (para "manda isso no Telegram"), sem a marca interna."""
+        for message in reversed(self.history):
+            if message["role"] == "assistant":
+                return message["content"].removeprefix(SYSTEM_MARK).strip()
+        return ""
+
     def _window(self) -> list[dict]:
         """Últimas mensagens, sempre começando por uma fala do usuário."""
         window = self.history[-self.max_messages:]
