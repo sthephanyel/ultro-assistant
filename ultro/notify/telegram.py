@@ -42,8 +42,12 @@ class Telegram:
             return None, "TELEGRAM_CHAT_ID com formato inválido (é um número)"
         return Telegram(token, chat), None
 
-    def send(self, text: str) -> None:
-        body = json.dumps({"chat_id": self._chat_id, "text": text, "disable_web_page_preview": True}).encode()
+    def send(self, text: str, html: str | None = None) -> None:
+        """`html` (já escapado por ultro.notify.render) deixa a mensagem formatada; sem ele vai o texto simples."""
+        payload = {"chat_id": self._chat_id, "text": html or text, "disable_web_page_preview": True}
+        if html:
+            payload["parse_mode"] = "HTML"
+        body = json.dumps(payload).encode()
         request = urllib.request.Request(API.format(token=self._token), data=body, method="POST",
                                          headers={"Content-Type": "application/json"})
         try:

@@ -40,11 +40,11 @@ class AlertHandler(logging.Handler):
             if self._seen[key] > 1:
                 log.info("alerta repetido não reenviado (%s, %d vezes)", source, self._seen[key])
                 return
-            text = f"Alerta do Ultro [{source}]: {sanitize(record.getMessage(), 200)}" + (f" ({kind})" if kind else "")
+            text = sanitize(record.getMessage(), 200)
             if record.levelno >= logging.CRITICAL:
-                self.notifier.send(text, kind="alert", source=source)  # o programa pode estar caindo: envia antes de sair
+                self.notifier.send(text, kind="alert", source=source, detail=kind)  # o programa pode estar caindo: envia antes de sair
             else:
-                self.notifier.send_async(text, kind="alert", source=source)
+                self.notifier.send_async(text, kind="alert", source=source, detail=kind)
         except Exception:  # o alerta nunca pode derrubar quem registrou o erro
             pass
         finally:

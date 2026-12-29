@@ -9,17 +9,21 @@ erros do próprio Ultro (ultro/notify/alerts.py). Todos passam por `Notifier.sen
 - limite por hora e por tipo, contado no banco (`notifications`: só horário, tipo, tamanho e resultado, nunca o texto);
 - o log registra "enviada (N caracteres)", nunca o texto nem o endereço da API (o token fica na URL).
 
-Para somar outro canal (e-mail, Discord…): uma classe com `send(text)` que levanta `TransportError(motivo)`.
+Para somar outro canal (e-mail, Discord…): uma classe com `send(text, html=None)` que levanta `TransportError(motivo)`. `text` é a versão
+simples; `html` é a versão formatada (negrito, ícone, rodapé), toda escapada por `render`.
 """
 
 from __future__ import annotations
 
+import html as htmllib
 import logging
+import re
 import threading
 import time
 from dataclasses import dataclass
+from datetime import datetime
 
-from ultro.core.common import sanitize
+from ultro.core.common import TZ, sanitize
 from ultro.core.redact import LONG_NUMBER, redact
 
 log = logging.getLogger("ultro.notify")
@@ -27,6 +31,37 @@ log = logging.getLogger("ultro.notify")
 MAX_CHARS = 500
 LIMITS = {"user": 10, "reminder": 20, "alert": 10}  # envios por hora, por tipo
 WINDOW = 3600.0
+
+
+_REMINDER = re.compile(r"^Senhor, lembrete: (.*?)\.?$")
+_REMINDER_LATE = re.compile(r"^Senhor, você tinha um lembrete (às .+?|ao .+?): (.*?)\.?$")
+_TITLES = {"user": ("💬", "Mensagem"), "reminder": ("⏰", "Lembrete"), "alert": ("⚠️", "Alerta do Ultro")}
+
+
+def render(kind: str, text: str, source: str = "", detail: str = "", when: datetime | None = None) -> tuple[str, str]:
+    """(texto simples, HTML do Telegram) da mensagem. TODO conteúdo é escapado: o texto nunca vira marcação nem link."""
+    esc = lambda value: htmllib.escape(str(value), quote=False)  # noqa: E731
+    icon, title = _TITLES.get(kind, _TITLES["user"])
+    body, note = text, ""
+    if kind == "reminder":
+        if late := _REMINDER_LATE.match(text):
+            title, note, body = "Lembrete perdido", f" ({late.group(1)})", late.group(2)
+        elif due := _REMINDER.match(text):
+            body = due.group(1)
+    stamp = (when or datetime.now(TZ)).strftime("%d/%m %H:%M")
+    foot = f"Ultro · {stamp}"
+    if kind == "alert":
+        lines = [f"{icon} <b>{title}</b>", "", f"<b>Onde:</b> <code>{esc(source or '?')}</code>", f"<b>O que:</b> {esc(body)}"]
+        plain = [f"{icon} {title}", f"Onde: {source or '?'}", f"O que: {body}"]
+        if detail:
+            lines.append(f"<b>Tipo:</b> <code>{esc(detail)}</code>")
+            plain.append(f"Tipo: {detail}")
+    else:
+        lines = [f"{icon} <b>{title}</b>{esc(note)}", "", esc(body)]
+        plain = [f"{icon} {title}{note}", "", body]
+    lines += ["", f"<i>{foot}</i>"]
+    plain += ["", foot]
+    return "\n".join(plain), "\n".join(lines)
 
 
 class TransportError(Exception):
@@ -60,7 +95,7 @@ class Notifier:
             return "A mensagem parece conter senha, chave ou número de documento, então não envio."
         return None
 
-    def send(self, text: str, *, kind: str = "user", source: str = "") -> Result:
+    def send(self, text: str, *, kind: str = "user", source: str = "", detail: str = "") -> Result:
         if not self.configured:
             return Result(False, "O envio não está configurado.")
         clean = sanitize(text, 100_000)
@@ -77,7 +112,8 @@ class Notifier:
                 log.warning("envio recusado (%s): limite por hora", kind)
                 return Result(False, "Atingi o limite de envios por hora. Tente mais tarde.")
             try:
-                self.transport.send(clean)
+                plain, html = render(kind, clean, source, detail, datetime.fromtimestamp(self._clock(), TZ))
+                self.transport.send(plain, html=html)
                 ok, error = True, ""
             except TransportError as exc:
                 ok, error = False, str(exc)
@@ -90,9 +126,10 @@ class Notifier:
         log.warning("envio falhou (%s): %s", kind, error)
         return Result(False, f"Não consegui enviar: {error}.")
 
-    def send_async(self, text: str, *, kind: str = "alert", source: str = "") -> None:
+    def send_async(self, text: str, *, kind: str = "alert", source: str = "", detail: str = "") -> None:
         """Sem travar o loop do microfone (a rede pode levar segundos)."""
-        threading.Thread(target=self.send, args=(text,), kwargs={"kind": kind, "source": source}, daemon=True).start()
+        threading.Thread(target=self.send, args=(text,), kwargs={"kind": kind, "source": source, "detail": detail},
+                         daemon=True).start()
 
     # --- limite por hora ---------------------------------------------------------------------------
     def _recent(self, kind: str) -> int:

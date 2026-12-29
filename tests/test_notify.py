@@ -15,7 +15,7 @@ from ultro.actions.commands import Commands
 from ultro.actions.gate import Gate
 from ultro.core.common import TZ
 from ultro.core.db import Database
-from ultro.notify import MAX_CHARS, Notifier, TransportError, alerts
+from ultro.notify import MAX_CHARS, Notifier, TransportError, alerts, render
 from ultro.notify.telegram import Telegram
 
 TOKEN = "123456789:" + "A" * 35
@@ -23,12 +23,18 @@ TOKEN = "123456789:" + "A" * 35
 
 class FakeTransport:
     def __init__(self, error=None):
-        self.sent, self.error = [], error
+        self.plain, self.html, self.error = [], [], error
 
-    def send(self, text):
+    def send(self, text, html=None):
         if self.error:
             raise self.error
-        self.sent.append(text)
+        self.plain.append(text)
+        self.html.append(html)
+
+    @property
+    def sent(self):
+        """Só o corpo de cada mensagem (sem título nem rodapé): 3º bloco do texto simples."""
+        return [m.split("\n\n")[1] for m in self.plain]
 
 
 class Response(io.BytesIO):
@@ -80,6 +86,54 @@ class TelegramTest(unittest.TestCase):
     def test_not_ok_payload_is_a_failure(self):
         with self.assertRaises(TransportError):
             Telegram(TOKEN, "42424", lambda r, timeout: Response(b'{"ok": false}')).send("x")
+
+
+class RenderTest(unittest.TestCase):
+    WHEN = datetime(2026, 12, 29, 14, 5, tzinfo=TZ)
+
+    def test_user_message(self):
+        plain, html = render("user", "comprar pão", when=self.WHEN)
+        self.assertEqual(html, "💬 <b>Mensagem</b>\n\ncomprar pão\n\n<i>Ultro · 29/12 14:05</i>")
+        self.assertEqual(plain, "💬 Mensagem\n\ncomprar pão\n\nUltro · 29/12 14:05")
+
+    def test_content_is_escaped_never_markup(self):
+        _, html = render("user", '<a href="http://x">clique</a> & <b>', when=self.WHEN)
+        self.assertNotIn("<a ", html)
+        self.assertIn("&lt;a href=\"http://x\"&gt;clique&lt;/a&gt; &amp; &lt;b&gt;", html)
+        _, alert = render("alert", "<script>", source="x<y", detail="A&B", when=self.WHEN)
+        self.assertNotIn("<script>", alert)
+        self.assertIn("<code>x&lt;y</code>", alert)
+        self.assertIn("<code>A&amp;B</code>", alert)
+
+    def test_reminders_on_time_and_late(self):
+        _, on_time = render("reminder", "Senhor, lembrete: ligar para o João.", when=self.WHEN)
+        self.assertIn("⏰ <b>Lembrete</b>\n\nligar para o João\n", on_time)
+        _, late = render("reminder", "Senhor, você tinha um lembrete às nove horas: ligar para o João.", when=self.WHEN)
+        self.assertIn("<b>Lembrete perdido</b> (às nove horas)\n\nligar para o João\n", late)
+        _, noon = render("reminder", "Senhor, você tinha um lembrete ao meio-dia: almoçar.", when=self.WHEN)
+        self.assertIn("(ao meio-dia)", noon)
+
+    def test_alert_layout(self):
+        _, html = render("alert", "comando falhou", source="commands", detail="ValueError", when=self.WHEN)
+        self.assertEqual(html, "⚠️ <b>Alerta do Ultro</b>\n\n<b>Onde:</b> <code>commands</code>\n<b>O que:</b> comando falhou\n"
+                               "<b>Tipo:</b> <code>ValueError</code>\n\n<i>Ultro · 29/12 14:05</i>")
+
+    def test_telegram_sends_html_with_parse_mode_and_plain_without(self):
+        seen = []
+
+        def urlopen(request, timeout):
+            seen.append(json.loads(request.data))
+            return Response(b'{"ok": true}')
+
+        Telegram(TOKEN, "42424", urlopen).send("simples", html="<b>negrito</b>")
+        Telegram(TOKEN, "42424", urlopen).send("simples")
+        self.assertEqual((seen[0]["text"], seen[0]["parse_mode"]), ("<b>negrito</b>", "HTML"))
+        self.assertEqual(seen[1]["text"], "simples")
+        self.assertNotIn("parse_mode", seen[1])
+
+    def test_check_looks_at_the_body_not_the_decoration(self):
+        transport = FakeTransport()
+        self.assertTrue(Notifier(transport).send("x" * 500).ok)  # o título e o rodapé não contam para o limite
 
 
 class NotifierTest(unittest.TestCase):
@@ -227,7 +281,8 @@ class SendCommandTest(unittest.TestCase):
         agenda._next_check = 0
         with mock.patch.object(Notifier, "send_async", lambda self_, text, **kw: self_.send(text, **kw)):
             self.assertEqual(self.commands.next_notice()[1], "alert")
-        self.assertEqual(self.transport.sent, ["Senhor, lembrete: ligar para o João."])
+        self.assertEqual(self.transport.sent, ["ligar para o João"])
+        self.assertIn("⏰ <b>Lembrete</b>", self.transport.html[0])
         self.commands.remind_by_message = False
         self.assertEqual(len(self.transport.sent), 1)
 
@@ -249,7 +304,7 @@ class AlertsTest(unittest.TestCase):
         except ValueError:
             self.logger.exception("comando falhou")
         self.assertEqual(len(self.transport.sent), 1)
-        text = self.transport.sent[0]
+        text = self.transport.plain[0]
         self.assertIn("comando falhou", text)
         self.assertIn("ValueError", text)
         self.assertNotIn("secreto", text)
