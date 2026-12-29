@@ -34,6 +34,7 @@ from ultro.core import log as ultro_log  # noqa: E402
 from ultro import tools  # noqa: E402
 from ultro import overlay  # noqa: E402
 from ultro.actions.agenda import Agenda  # noqa: E402
+from ultro.actions.understand import Interpreter  # noqa: E402
 from ultro.actions.commands import Commands  # noqa: E402
 from ultro.core.db import Database  # noqa: E402
 from ultro.notify import alerts  # noqa: E402
@@ -176,8 +177,9 @@ def run(use_ai: bool, use_voice: bool, use_bar: bool = False) -> None:
     if use_ai:  # timers, agenda, tarefas e confirmações: tratados antes da LLM
         db = Database()
         notifier = notify.from_env(db)  # Telegram (opcional): "manda no Telegram", lembretes e alerta de erro
-        commands = Commands(notifier=notifier, last_reply=chat.last_reply)
-        commands.agenda = Agenda(commands.gate, db)
+        interpret = Interpreter(chat.backend) if _flag("ULTRO_UNDERSTAND_AI") else None  # IA só refina a fala; ver understand.py
+        commands = Commands(notifier=notifier, last_reply=chat.last_reply, interpret=interpret)
+        commands.agenda = Agenda(commands.gate, db, interpret=interpret)
         commands.remind_by_message = _flag("ULTRO_TELEGRAM_REMINDERS")
         if _flag("ULTRO_TELEGRAM_ALERTS") and alerts.install(notifier):
             print("Alerta de erros por Telegram ligado.")

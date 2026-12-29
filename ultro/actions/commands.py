@@ -28,7 +28,7 @@ log = logging.getLogger("ultro.commands")
 class Commands:
     def __init__(self, gate: Gate | None = None, timers: Timers | None = None, tasks: Tasks | None = None,
                  files: FileWriter | None = None, shell: Shell | None = None, extensions=(),
-                 agenda: Agenda | None = None, notifier: Notifier | None = None, last_reply=None) -> None:
+                 agenda: Agenda | None = None, notifier: Notifier | None = None, last_reply=None, interpret=None) -> None:
         self.gate = gate or Gate()
         self.timers = timers or Timers()
         self.tasks = tasks or Tasks(self.gate)
@@ -36,7 +36,7 @@ class Commands:
         self.shell = shell or Shell(self.gate)
         self.agenda = agenda  # None nos testes: eles nunca tocam o banco real (ultro.db)
         self.notifier = notifier or Notifier()  # sem canal: "manda no Telegram" só explica que falta configurar
-        self.send = Send(self.gate, self.notifier, last_reply)
+        self.send = Send(self.gate, self.notifier, last_reply, interpret)
         self.remind_by_message = True  # lembrete que dispara também vai ao Telegram (ULTRO_TELEGRAM_REMINDERS=off desliga)
         # extras opcionais (ex.: ultro/claude): objetos com handle(texto), next_notice(), close() e `private`
         self.extensions = list(extensions)

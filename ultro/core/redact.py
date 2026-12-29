@@ -70,6 +70,13 @@ def _secret_values() -> list[str]:
 
 LONG_NUMBER = re.compile(r"\d(?:[\s.\-/]?\d){7,}")  # 8 dígitos ou mais, mesmo com pontuação: CPF, CNPJ, cartão, telefone
 
+EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")  # endereço de e-mail: dado pessoal que o redact não mascara
+
+
+def sensitive(text: str) -> bool:
+    """O texto tem segredo, CPF/CNPJ, cartão, telefone ou e-mail? Então NÃO sai do computador (Telegram, Tavily, interpretação)."""
+    return bool(text) and (redact(text) != text or bool(LONG_NUMBER.search(text)) or bool(EMAIL.search(text)))
+
 
 def redact(text: str) -> str:
     """O texto sem segredos nem CPF/cartão. Idempotente: redigir de novo não muda nada."""

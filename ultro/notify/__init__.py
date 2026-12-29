@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from ultro.core.common import TZ, sanitize
-from ultro.core.redact import LONG_NUMBER, redact
+from ultro.core.redact import redact, sensitive
 
 log = logging.getLogger("ultro.notify")
 
@@ -91,8 +91,8 @@ class Notifier:
             return "A mensagem está vazia."
         if len(clean) > self.max_chars:
             return f"A mensagem tem mais de {self.max_chars} caracteres."
-        if redact(clean) != clean or LONG_NUMBER.search(clean):
-            return "A mensagem parece conter senha, chave ou número de documento, então não envio."
+        if sensitive(clean):
+            return "A mensagem parece conter senha, chave, e-mail ou número de documento, então não envio."
         return None
 
     def send(self, text: str, *, kind: str = "user", source: str = "", detail: str = "") -> Result:

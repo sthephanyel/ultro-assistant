@@ -153,6 +153,11 @@ class AutoSearchTest(WebCase):
         self.assertEqual(web.autosearch_context(phrase, fake_search(seen=seen)), "")
         self.assertEqual(seen, [])
 
+    def test_email_never_leaves(self):
+        seen = []
+        self.assertEqual(web.autosearch_context("quem é fulano@empresa.com.br hoje na empresa x", fake_search(seen=seen)), "")
+        self.assertEqual(seen, [])
+
     def test_can_be_turned_off(self):
         with mock.patch.dict(os.environ, {web.AUTO_ENV: "off"}):
             seen = []
