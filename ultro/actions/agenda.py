@@ -21,9 +21,11 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from ultro.actions.gate import Gate
+from ultro.actions.understand import Field, Intent
 from ultro.core.common import TZ, sanitize
 from ultro.core.db import Database
 from ultro.core.ptnum import plain, spell, words_to_digits
+from ultro.core.redact import sensitive
 
 log = logging.getLogger("ultro.agenda")
 
@@ -58,6 +60,16 @@ _LABEL = re.compile(r"(?:^|\s)(?:de|para|pra|que|sobre)\s+(.+)$")
 _FILLER = re.compile(r"\b(por favor|senhor|ultro|um|uma|o|a|os|as|lembrete|alarme|compromisso|agende|agendar|marque|marcar|"
                      r"me lembra|me lembre|me lembrar|me avisa|me avise|me acorda|me acorde|me chama|me desperta)\b")
 _TRAILING = re.compile(r"[\s,.;:!?]+$")
+
+
+# O modelo só limpa o TEXTO do lembrete (ver ultro/actions/understand.py). O horário e a data continuam 100% do código (parse_when).
+INTENT = Intent(
+    "lembrete",
+    "O usuário pediu um lembrete. O sistema JÁ entendeu quando ele deve avisar (fato \"quando\"). Extraia só DO QUE lembrar: o assunto "
+    "do lembrete, sem o comando (me lembra, me avisa, agende), sem a data nem o horário, sem hesitações (é, hã, tipo) e sem "
+    "\"de\" ou \"para\" soltos no começo. Se a frase não diz do que lembrar, deixe \"label\" vazio.",
+    (Field("label", "o assunto do lembrete, curto", max_chars=MAX_LABEL),),
+)
 
 
 @dataclass(frozen=True)
@@ -223,8 +235,8 @@ def _label(original: str, words: str) -> str:
 
 
 class Agenda:
-    def __init__(self, gate: Gate, db: Database, clock=lambda: datetime.now(TZ)) -> None:
-        self.gate, self.db, self._clock = gate, db, clock
+    def __init__(self, gate: Gate, db: Database, clock=lambda: datetime.now(TZ), interpret=None) -> None:
+        self.gate, self.db, self._clock, self.interpret = gate, db, clock, interpret
         self._next_check = 0.0
 
     # --- fala -> resposta ---------------------------------------------------------------------------------------
@@ -242,10 +254,17 @@ class Agenda:
             return None  # sem data nem hora: não é agenda (timer "daqui a dez minutos", conversa...)
         if isinstance(when, str):
             return when
-        label = _label(text, words)
+        label = self._refine(text, _label(text, words), spoken_when(when, now))
         if not label:
             return "Do que devo lembrar? Diga, por exemplo: me lembra amanhã às nove de ligar para o João."
         return self._propose_add(when, label, now)
+
+    def _refine(self, text: str, label: str, said: str) -> str:
+        """O texto do lembrete: a regra de palavras, refinada pelo modelo quando disponível (validado, com reserva)."""
+        if self.interpret is None or sensitive(text):  # frase com segredo/documento/e-mail nem vai ao modelo
+            return label
+        data = self.interpret(INTENT, text, {"quando": said})
+        return data["label"] if data and data["label"] else label
 
     # --- criar --------------------------------------------------------------------------------------------------
     def _active(self) -> list:

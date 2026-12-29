@@ -29,7 +29,7 @@ import urllib.request
 from html.parser import HTMLParser
 
 from ultro.core.common import DATA_NOTE, sanitize
-from ultro.core.redact import LONG_NUMBER, redact
+from ultro.core.redact import sensitive
 from ultro.core.ptnum import plain, spell, words_to_digits
 from ultro.tools.http import post_json, unavailable
 
@@ -161,7 +161,7 @@ def autosearch_context(text: str, urlopen=urllib.request.urlopen, clock=time.mon
         return ""
     if not (_AUTO_ASK.search(words) and _AUTO_FRESH.search(words)) or _AUTO_PRIVATE.search(words):
         return ""
-    if redact(text) != text or LONG_NUMBER.search(text):  # segredo, CPF, CNPJ, cartão, telefone: não sai para a Tavily
+    if sensitive(text):  # segredo, CPF, CNPJ, cartão, telefone: não sai para a Tavily
         return ""
     query = _query_from(text)
     if not query:
